@@ -85,7 +85,7 @@ payment = (
 )
 ```
 
-`add_payment` sends it as `brand`, which needs a Branta server that accepts that field. `PaymentBuilder.set_child_platform` and `Payment.child_platform` are deprecated. They still work, `set_child_platform` emits a `DeprecationWarning`, and both map to `brand`.
+`add_payment` sends it as `brand`. `PaymentBuilder.set_child_platform` and `Payment.child_platform` are deprecated. They still work, `set_child_platform` emits a `DeprecationWarning`, and both map to `brand`.
 
 ### HMAC signing
 
