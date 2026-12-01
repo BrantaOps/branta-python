@@ -904,6 +904,7 @@ class TestEvmRailVerify:
         "text",
         [
             "ethereum://[bad/transfer",
+            "solana://[bad/transfer",
             "bitcoin://[bad",
             "ethereum:0xc2132d05d31c914a87c6611c10748aeb04b58e8f@" + "9" * 5000 + "/transfer?address=" + SWAPPED_EVM,
         ],
@@ -923,7 +924,7 @@ class TestEvmRailVerify:
 
 
 SOLANA_USDT_RECIPIENT = "DcMXDhhFJnoutz8oisA9XKUZRAarDVDqtpGjAcjxcQYL"
-SOLANA_USDC_RECIPIENT = "7EqQdEULxWcraVx3mXKFjc84LhCkMGZCkRuDofycyinf"
+SOLANA_USDC_RECIPIENT = USDC_SOLANA
 SOLANA_SWAPPED_RECIPIENT = "H7yyW3Sf7DMRwpovc3DaAsJrkrZ7qxthwdxi45V1EgvA"
 SOLANA_RECIPIENTS = {
     DestinationType.UsdtSolana: SOLANA_USDT_RECIPIENT,
@@ -994,13 +995,14 @@ class TestSolanaPayVerify:
     async def test_recipient_starting_with_a_bech32_prefix_is_still_case_sensitive(self):
         recipient = "bc1Q7xqzJ8nVdh2YtqkRw3PfLmTs6BaUe9GcXz"
         dest = await encrypted_secret_key_rail(recipient, DestinationType.UsdtSolana)
+        encrypted = dest.value  # verify decrypts the payment in place
         client = FakeClient()
         client.payments = [Payment(destinations=[dest])]
-        match = await service(client).verify(solana_uri(DestinationType.UsdtSolana, recipient, dest.value))
+        match = await service(client).verify(solana_uri(DestinationType.UsdtSolana, recipient, encrypted))
         assert match.status == VerifyStatus.Match
         client.payments = [Payment(destinations=[await encrypted_secret_key_rail(recipient, DestinationType.UsdtSolana)])]
         tampered = await service(client).verify(
-            solana_uri(DestinationType.UsdtSolana, recipient.replace("Q", "q"), dest.value)
+            solana_uri(DestinationType.UsdtSolana, recipient.replace("Q", "q"), encrypted)
         )
         assert tampered.status == VerifyStatus.Tampered
 
