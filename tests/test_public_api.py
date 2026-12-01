@@ -34,6 +34,10 @@ def test_does_not_export_rail_family_internals():
         "EVM_TOKEN_RAILS",
         "EvmTokenRail",
         "evm_token_type",
+        "SOLANA_TOKEN_RAILS",
+        "SolanaTokenRail",
+        "solana_token_type",
+        "is_solana_type",
         "is_secret_key_address_type",
     ):
         assert not hasattr(branta, name), name

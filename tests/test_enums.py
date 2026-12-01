@@ -1,8 +1,11 @@
 from branta.enums import (
     EVM_TOKEN_RAILS,
+    SOLANA_TOKEN_RAILS,
     DestinationType,
     evm_token_type,
     is_secret_key_address_type,
+    is_solana_type,
+    solana_token_type,
 )
 
 
@@ -67,7 +70,7 @@ def test_is_secret_key_address_type_covers_bitcoin_evm_rails_and_post_only_types
     assert is_secret_key_address_type(DestinationType.BitcoinAddress)
     for rail in EVM_TOKEN_RAILS:
         assert is_secret_key_address_type(rail.type)
-    # Tron, TON, and Solana still encrypt on add_payment. They have no verify URI.
+    # Tron and TON still encrypt on add_payment. They have no verify URI.
     for destination_type in (
         DestinationType.UsdtTron,
         DestinationType.UsdtTon,
@@ -77,3 +80,22 @@ def test_is_secret_key_address_type_covers_bitcoin_evm_rails_and_post_only_types
         assert is_secret_key_address_type(destination_type)
     for destination_type in (DestinationType.Bolt11, DestinationType.ArkAddress, DestinationType.SilentPayment):
         assert not is_secret_key_address_type(destination_type)
+
+
+def test_solana_token_type_selects_by_mint():
+    assert solana_token_type("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v") == DestinationType.UsdcSolana
+    assert solana_token_type("Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB") == DestinationType.UsdtSolana
+    assert [rail.type for rail in SOLANA_TOKEN_RAILS] == [DestinationType.UsdcSolana, DestinationType.UsdtSolana]
+
+
+def test_solana_token_type_is_case_sensitive_and_misses_unlisted_mints():
+    assert solana_token_type("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v".lower()) is None
+    assert solana_token_type("DcMXDhhFJnoutz8oisA9XKUZRAarDVDqtpGjAcjxcQYL") is None
+    assert solana_token_type("") is None
+
+
+def test_is_solana_type_covers_only_the_solana_tokens():
+    assert is_solana_type(DestinationType.UsdcSolana)
+    assert is_solana_type(DestinationType.UsdtSolana)
+    assert not is_solana_type(DestinationType.UsdtPolygon)
+    assert not is_solana_type(DestinationType.BitcoinAddress)

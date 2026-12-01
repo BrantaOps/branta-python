@@ -1,6 +1,6 @@
 import pytest
 
-from branta.enums import EVM_TOKEN_RAILS, DestinationType
+from branta.enums import EVM_TOKEN_RAILS, SOLANA_TOKEN_RAILS, DestinationType
 from branta.parser import QRParser
 
 
@@ -416,6 +416,71 @@ class TestQRParserUnrecognizedScheme:
         assert parser.destinations[0].secret_key is False
         assert parser.expected_secret_key_types == []
         assert parser.has_branta_params() is False
+
+
+SOLANA_RECIPIENT = "DcMXDhhFJnoutz8oisA9XKUZRAarDVDqtpGjAcjxcQYL"
+
+
+class TestQRParserSolanaPay:
+    @pytest.mark.parametrize("rail", SOLANA_TOKEN_RAILS, ids=lambda rail: rail.type.value)
+    def test_every_rail_binds_recipient_and_one_type(self, rail):
+        parser = QRParser(
+            f"solana:{SOLANA_RECIPIENT}?spl-token={rail.mint}&amount=50.0"
+            "&branta_id=abc%2Bdef%3D&branta_secret=sec"
+        )
+        assert parser.destination == SOLANA_RECIPIENT
+        assert parser.destination_type == rail.type
+        assert len(parser.destinations) == 1
+        assert parser.destinations[0].secret_key is True
+        assert parser.expected_secret_key_types == [rail.type]
+        assert parser.on_chain_encryption_text == "abc+def="
+        assert parser.on_chain_encryption_secret == "sec"
+
+    def test_scheme_and_keys_are_case_insensitive_and_first_repeated_key_wins(self):
+        usdc, usdt = SOLANA_TOKEN_RAILS
+        parser = QRParser(
+            f"SOLANA:{SOLANA_RECIPIENT}?SPL-Token={usdt.mint}&spl-token={usdc.mint}"
+            "&branta_id=id&branta_secret=sec"
+        )
+        assert parser.destination == SOLANA_RECIPIENT
+        assert parser.destination_type == usdt.type
+
+    def test_amount_is_not_part_of_the_binding(self):
+        mint = SOLANA_TOKEN_RAILS[1].mint
+        base = f"solana:{SOLANA_RECIPIENT}?spl-token={mint}&branta_id=abc&branta_secret=1234"
+        a = QRParser(base + "&amount=1")
+        b = QRParser(base + "&amount=999999")
+        assert a.destination == b.destination == SOLANA_RECIPIENT
+        assert a.expected_secret_key_types == b.expected_secret_key_types
+
+    @pytest.mark.parametrize(
+        "uri",
+        [
+            # No spl-token: native SOL.
+            f"solana:{SOLANA_RECIPIENT}?amount=50.0&branta_id=abc&branta_secret=1234",
+            # The mint is not a listed token.
+            f"solana:{SOLANA_RECIPIENT}?spl-token={SOLANA_RECIPIENT}&branta_id=abc&branta_secret=1234",
+            # Mints are case-sensitive.
+            f"solana:{SOLANA_RECIPIENT}?spl-token={SOLANA_TOKEN_RAILS[1].mint.lower()}&branta_id=abc&branta_secret=1234",
+            # Transaction-request URL.
+            f"solana:https://example.com/pay?spl-token={SOLANA_TOKEN_RAILS[1].mint}&branta_id=abc&branta_secret=1234",
+            # Recipient is not base58, or is empty.
+            f"solana:short?spl-token={SOLANA_TOKEN_RAILS[1].mint}&branta_id=abc&branta_secret=1234",
+            f"solana:?spl-token={SOLANA_TOKEN_RAILS[1].mint}&branta_id=abc&branta_secret=1234",
+            # A slash before the recipient is not the documented shape.
+            f"solana:/{SOLANA_RECIPIENT}?spl-token={SOLANA_TOKEN_RAILS[1].mint}&branta_id=abc&branta_secret=1234",
+            f"solana://{SOLANA_RECIPIENT}?spl-token={SOLANA_TOKEN_RAILS[1].mint}&branta_id=abc&branta_secret=1234",
+            # The "?" is inside the fragment, so there is no query.
+            f"solana:{SOLANA_RECIPIENT}#x?spl-token={SOLANA_TOKEN_RAILS[1].mint}&branta_id=abc&branta_secret=1234",
+            # Wrong scheme.
+            f"sol:{SOLANA_RECIPIENT}?spl-token={SOLANA_TOKEN_RAILS[1].mint}&branta_id=abc&branta_secret=1234",
+        ],
+    )
+    def test_incomplete_forms_do_not_bind(self, uri):
+        parser = QRParser(uri)
+        assert parser.expected_secret_key_types == []
+        assert parser.on_chain_encryption_text is None
+        assert parser.destination_type is None
 
 
 class TestQRParserRemovedChainSchemes:

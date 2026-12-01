@@ -5,13 +5,14 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import unquote, urlparse
 
-from branta.enums import DestinationType, evm_token_type
+from branta.enums import DestinationType, evm_token_type, solana_token_type
 from branta.extensions import get_derived_key_type, is_ark, is_bolt11, is_silent_payment
 
 _COLON_TO_QUESTION = re.compile(r"(?<=:)[^?]*")
 _MALFORMED_ESCAPE = re.compile(r"%(?![0-9A-Fa-f]{2})")
 _ERC681_PATH = re.compile(r"(0x[0-9a-fA-F]{40})@([0-9]+)/transfer")
 _EVM_ADDRESS = re.compile(r"0x[0-9a-fA-F]{40}", re.IGNORECASE)
+_SOLANA_ADDRESS = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
 
 
 @dataclass
@@ -153,15 +154,35 @@ def _parse_erc681(text: str) -> Optional[Tuple[DestinationType, str]]:
     return destination_type, address
 
 
+def _parse_solana_pay(text: str) -> Optional[Tuple[DestinationType, str]]:
+    """Solana Pay transfer. The `spl-token` mint selects one destination type.
+    The path is the recipient and nothing else: `solana:/<addr>` is not the documented shape."""
+    rest = text[text.index(":") + 1 :]
+    for delimiter in ("?", "#"):
+        cut = rest.find(delimiter)
+        if cut != -1:
+            rest = rest[:cut]
+    if _SOLANA_ADDRESS.fullmatch(rest) is None:
+        return None
+    mint = _parse_query_string(_query_from_text(text)).get("spl-token")
+    if mint is None:
+        return None
+    destination_type = solana_token_type(mint)
+    if destination_type is None:
+        return None
+    return destination_type, rest
+
+
 class QRParser:
     def __init__(self, qr_text: str) -> None:
         self.destinations: list[QrDestination] = []
-        # branta_id / branta_secret from a bitcoin: or ERC-681 ethereum: URI (legacy "on_chain" names).
+        # branta_id / branta_secret from a bitcoin:, ERC-681 ethereum:, or Solana Pay solana: URI (legacy "on_chain" names).
         self.on_chain_encryption_text: Optional[str] = None
         self.on_chain_encryption_secret: Optional[str] = None
         self.has_unverifiable_instruction = False
         # Destination types this scan may decrypt.
-        # ERC-681 sets one type from the chain id and token contract. Bitcoin sets bitcoin_address.
+        # ERC-681 sets one type from the chain id and token contract. Solana Pay sets one type from
+        # the spl-token mint. Bitcoin sets bitcoin_address.
         # Empty when the QR has no secret-key instruction.
         self.expected_secret_key_types: List[DestinationType] = []
 
@@ -172,9 +193,10 @@ class QRParser:
             return
 
         scheme = uri.scheme.lower()
-        if scheme == "ethereum":
-            transfer = _parse_erc681(text)
+        if scheme in ("ethereum", "solana"):
+            transfer = _parse_erc681(text) if scheme == "ethereum" else _parse_solana_pay(text)
             if transfer is None:
+                # Not a transfer this SDK can bind. Keep the raw text so it is unknown.
                 self.destinations.append(QrDestination(value=text))
                 return
             destination_type, address = transfer

@@ -69,9 +69,34 @@ def evm_token_type(chain_id: int, contract: str) -> Optional[DestinationType]:
     return None
 
 
+@dataclass(frozen=True)
+class SolanaTokenRail:
+    mint: str
+    type: DestinationType
+
+
+# Solana Pay solana:<recipient>?spl-token=<mint> rails.
+# The mint selects one destination type. Mints are base58, so they are case-sensitive.
+SOLANA_TOKEN_RAILS: Tuple[SolanaTokenRail, ...] = (
+    SolanaTokenRail("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", DestinationType.UsdcSolana),
+    SolanaTokenRail("Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", DestinationType.UsdtSolana),
+)
+
+
+def solana_token_type(mint: str) -> Optional[DestinationType]:
+    for rail in SOLANA_TOKEN_RAILS:
+        if rail.mint == mint:
+            return rail.type
+    return None
+
+
+def is_solana_type(destination_type: DestinationType) -> bool:
+    """Solana addresses are case-sensitive base58."""
+    return any(rail.type == destination_type for rail in SOLANA_TOKEN_RAILS)
+
+
 # Address rails that add_payment encrypts with one UUID secret.
-# Tron, TON, and Solana are included because add_payment still encrypts them.
-# They have no verify URI.
+# Tron and TON are included so POST still works. They have no verify URI.
 _UUID_SECRET_DESTINATION_TYPES = frozenset(
     {
         DestinationType.BitcoinAddress,

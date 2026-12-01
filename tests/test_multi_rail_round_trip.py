@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 import pytest
 
 from branta.builder import PaymentBuilder
-from branta.enums import EVM_TOKEN_RAILS, BrantaEnvironment, DestinationType, VerifyStatus
+from branta.enums import EVM_TOKEN_RAILS, SOLANA_TOKEN_RAILS, BrantaEnvironment, DestinationType, VerifyStatus
 from branta.exceptions import BrantaPaymentException
 from tests.live_helpers import make_service
 
@@ -39,7 +39,21 @@ def bitcoin_uri(recipient: str, encrypted: str, secret: str) -> str:
     return f"bitcoin:{recipient}?{query}"
 
 
+def solana_uri(destination_type: DestinationType, recipient: str, encrypted: str, secret: str) -> str:
+    rail = next(rail for rail in SOLANA_TOKEN_RAILS if rail.type == destination_type)
+    query = urlencode(
+        {"spl-token": rail.mint, "amount": "1", "branta_id": encrypted, "branta_secret": secret}
+    )
+    return f"solana:{recipient}?{query}"
+
+
+def is_solana(destination_type: DestinationType) -> bool:
+    return any(rail.type == destination_type for rail in SOLANA_TOKEN_RAILS)
+
+
 def transfer_uri(destination_type: DestinationType, recipient: str, encrypted: str, secret: str) -> str:
+    if is_solana(destination_type):
+        return solana_uri(destination_type, recipient, encrypted, secret)
     rail = next(rail for rail in EVM_TOKEN_RAILS if rail.type == destination_type)
     query = urlencode(
         {"address": recipient, "uint256": "1000000", "branta_id": encrypted, "branta_secret": secret}
@@ -50,6 +64,9 @@ def transfer_uri(destination_type: DestinationType, recipient: str, encrypted: s
 def uri_without_branta(destination_type: DestinationType, recipient: str) -> str:
     if destination_type == DestinationType.BitcoinAddress:
         return f"bitcoin:{recipient}"
+    if is_solana(destination_type):
+        mint = next(rail.mint for rail in SOLANA_TOKEN_RAILS if rail.type == destination_type)
+        return f"solana:{recipient}?spl-token={mint}&amount=1"
     rail = next(rail for rail in EVM_TOKEN_RAILS if rail.type == destination_type)
     return f"ethereum:{rail.contract}@{rail.chain_id}/transfer?address={recipient}&uint256=1000000"
 
@@ -127,14 +144,24 @@ SECRET_KEY_RAILS = [
         "swapped": "0x1111111111111111111111111111111111111119",
         "case_fold": True,
     },
+    {
+        "type": DestinationType.UsdcSolana,
+        "address": "H7yyW3Sf7DMRwpovc3DaAsJrkrZ7qxthwdxi45V1EgvA",
+        "swapped": "DcMXDhhFJnoutz8oisA9XKUZRAarDVDqtpGjAcjxcQYL",
+        "case_fold": False,
+    },
+    {
+        "type": DestinationType.UsdtSolana,
+        "address": "DcMXDhhFJnoutz8oisA9XKUZRAarDVDqtpGjAcjxcQYL",
+        "swapped": "H7yyW3Sf7DMRwpovc3DaAsJrkrZ7qxthwdxi45V1EgvA",
+        "case_fold": False,
+    },
 ]
 
 # Encrypted on add_payment, but there is no verify URI for them.
 POST_ONLY_RAILS = [
     {"type": DestinationType.UsdtTron, "address": "T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb", "scheme": "tron"},
     {"type": DestinationType.UsdtTon, "address": "EQDtFpEwcFAEcRe5mLVh2N6C0y-_tur3BYOM93pEZPw390by", "scheme": "ton"},
-    {"type": DestinationType.UsdtSolana, "address": "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", "scheme": "sol"},
-    {"type": DestinationType.UsdcSolana, "address": "7EqQdEULxWcraVx3mXKFjc84LhCkMGZCkRuDofycyinf", "scheme": "sol"},
 ]
 
 
@@ -266,6 +293,35 @@ async def test_ethereum_dual_token_binds_only_the_scanned_token():
             added.secret,
         )
     )
+    assert swapped.status == VerifyStatus.Tampered
+
+
+@pytest.mark.timeout(TIMEOUT)
+async def test_solana_dual_token_binds_only_the_scanned_token():
+    usdc = "H7yyW3Sf7DMRwpovc3DaAsJrkrZ7qxthwdxi45V1EgvA"
+    usdt = "DcMXDhhFJnoutz8oisA9XKUZRAarDVDqtpGjAcjxcQYL"
+    svc = make_service(BrantaEnvironment.Staging)
+    added = await svc.add_payment(
+        PaymentBuilder()
+        .add_destination(usdc, DestinationType.UsdcSolana)
+        .add_destination(usdt, DestinationType.UsdtSolana)
+        .set_ttl(180)
+        .build()
+    )
+    encrypted_usdc = added.payment.destinations[0].value
+
+    match_usdc = await svc.verify(solana_uri(DestinationType.UsdcSolana, usdc, encrypted_usdc, added.secret))
+    assert match_usdc.status == VerifyStatus.Match
+    assert [d.type for d in match_usdc.matched_destinations] == [DestinationType.UsdcSolana]
+    usdt_dest = next(d for d in match_usdc.payments[0].destinations if d.type == DestinationType.UsdtSolana)
+    assert usdt_dest.is_encrypted is not False
+
+    # branta_id only locates the payment. The mint picks the rail.
+    match_usdt = await svc.verify(solana_uri(DestinationType.UsdtSolana, usdt, encrypted_usdc, added.secret))
+    assert match_usdt.status == VerifyStatus.Match
+    assert [d.type for d in match_usdt.matched_destinations] == [DestinationType.UsdtSolana]
+
+    swapped = await svc.verify(solana_uri(DestinationType.UsdcSolana, usdt, encrypted_usdc, added.secret))
     assert swapped.status == VerifyStatus.Tampered
 
 
