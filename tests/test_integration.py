@@ -188,6 +188,34 @@ STAGING_EVM_TAMPERED = {
 }
 
 
+# Staging Solana Pay examples from the docs. They expire 2027-12-01 and need regenerating then.
+STAGING_SOLANA_MATCH = {
+    "Solana USDC": (
+        "solana:H7yyW3Sf7DMRwpovc3DaAsJrkrZ7qxthwdxi45V1EgvA?spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+        "&amount=1&branta_id=1hcPwW0XevzHtnYOhdFw0AHlAOAVq54M5XrasR5t1uMngeqvm9cX6LJ%2FOZMOAuj3mVQbJjByWAYk%2BpRj"
+        "%2FGbL2oPUq1hBOaRx&branta_secret=18fc5035-d9ba-40b8-a488-91e57e30d6c8"
+    ),
+    "Solana USDT": (
+        "solana:DcMXDhhFJnoutz8oisA9XKUZRAarDVDqtpGjAcjxcQYL?spl-token=Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"
+        "&amount=1&branta_id=vk1kLGXiz5%2F%2BzcEW8m%2FFgYIwk3J8Sb33iip%2Bra2gAjMIubRpxO039LmRYVhxiTRsXOHFoWcNTNNEeKv"
+        "Ad4CHOPmF0Dxb9VOk&branta_secret=0dbbefdb-241a-465f-9292-9f6ff5373ca0"
+    ),
+}
+STAGING_SOLANA_TAMPERED = {
+    "Tampered Solana USDC": (
+        "solana:DcMXDhhFJnoutz8oisA9XKUZRAarDVDqtpGjAcjxcQYL?spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+        "&amount=1&branta_id=1hcPwW0XevzHtnYOhdFw0AHlAOAVq54M5XrasR5t1uMngeqvm9cX6LJ%2FOZMOAuj3mVQbJjByWAYk%2BpRj"
+        "%2FGbL2oPUq1hBOaRx&branta_secret=18fc5035-d9ba-40b8-a488-91e57e30d6c8"
+    ),
+    "Tampered Solana USDT": (
+        "solana:H7yyW3Sf7DMRwpovc3DaAsJrkrZ7qxthwdxi45V1EgvA?spl-token=Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"
+        "&amount=1&branta_id=vk1kLGXiz5%2F%2BzcEW8m%2FFgYIwk3J8Sb33iip%2Bra2gAjMIubRpxO039LmRYVhxiTRsXOHFoWcNTNNEeKv"
+        "Ad4CHOPmF0Dxb9VOk&branta_secret=0dbbefdb-241a-465f-9292-9f6ff5373ca0"
+    ),
+}
+STAGING_BARE_SOLANA = "H7yyW3Sf7DMRwpovc3DaAsJrkrZ7qxthwdxi45V1EgvA"
+
+
 @pytest.mark.timeout(TIMEOUT)
 class TestStaging:
     ON_CHAIN = "bitcoin:bc1qgw3dzmhnyvcswc9r0v0z0ajtp8ulm4nuyeahwr"
@@ -292,5 +320,24 @@ class TestStaging:
 
     async def test_bare_ox_is_unknown(self):
         result = await self.service.verify(self.BARE_OX)
+        assert result.status == VerifyStatus.Unknown
+        assert result.payments is None
+
+    @pytest.mark.parametrize("name", list(STAGING_SOLANA_MATCH))
+    async def test_solana_stablecoin_matches(self, name):
+        result = await self.service.verify(STAGING_SOLANA_MATCH[name])
+        assert result.status == VerifyStatus.Match
+        assert result.payments
+        assert [d.type.value for d in result.matched_destinations] == [f"{name.split()[1].lower()}_solana"]
+
+    @pytest.mark.parametrize("name", list(STAGING_SOLANA_TAMPERED))
+    async def test_solana_stablecoin_swapped_recipient_is_tampered(self, name):
+        result = await self.service.verify(STAGING_SOLANA_TAMPERED[name])
+        assert result.status == VerifyStatus.Tampered
+        assert result.payments is None
+        assert "#k-" not in result.verify_url
+
+    async def test_bare_solana_address_is_unknown(self):
+        result = await self.service.verify(STAGING_BARE_SOLANA)
         assert result.status == VerifyStatus.Unknown
         assert result.payments is None
