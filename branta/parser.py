@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import unquote, urlparse
 
-from branta.enums import DestinationType, evm_token_type, solana_token_type
+from branta.enums import DestinationType, evm_token_type, solana_token_type, tron_token_type
 from branta.extensions import get_derived_key_type, is_ark, is_bolt11, is_silent_payment
 
 _COLON_TO_QUESTION = re.compile(r"(?<=:)[^?]*")
@@ -13,6 +13,7 @@ _MALFORMED_ESCAPE = re.compile(r"%(?![0-9A-Fa-f]{2})")
 _ERC681_PATH = re.compile(r"(0x[0-9a-fA-F]{40})@([0-9]+)/transfer")
 _EVM_ADDRESS = re.compile(r"0x[0-9a-fA-F]{40}", re.IGNORECASE)
 _SOLANA_ADDRESS = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
+_TRON_ADDRESS = re.compile(r"T[1-9A-HJ-NP-Za-km-z]{33}")
 
 
 @dataclass
@@ -173,16 +174,36 @@ def _parse_solana_pay(text: str) -> Optional[Tuple[DestinationType, str]]:
     return destination_type, rest
 
 
+def _parse_tron(text: str) -> Optional[Tuple[DestinationType, str]]:
+    """Tron transfer. The `token` contract selects one destination type. A missing or unlisted
+    contract is not bound. The path is the recipient and nothing else: `tron:/<addr>` is not the
+    documented shape. A missing `token` is a native TRX request."""
+    rest = text[text.index(":") + 1 :]
+    for delimiter in ("?", "#"):
+        cut = rest.find(delimiter)
+        if cut != -1:
+            rest = rest[:cut]
+    if _TRON_ADDRESS.fullmatch(rest) is None:
+        return None
+    contract = _parse_query_string(_query_from_text(text)).get("token")
+    if contract is None:
+        return None
+    destination_type = tron_token_type(contract)
+    if destination_type is None:
+        return None
+    return destination_type, rest
+
+
 class QRParser:
     def __init__(self, qr_text: str) -> None:
         self.destinations: list[QrDestination] = []
-        # branta_id / branta_secret from a bitcoin:, ERC-681 ethereum:, or Solana Pay solana: URI (legacy "on_chain" names).
+        # branta_id / branta_secret from a bitcoin:, ERC-681 ethereum:, Solana Pay solana:, or tron: URI (legacy "on_chain" names).
         self.on_chain_encryption_text: Optional[str] = None
         self.on_chain_encryption_secret: Optional[str] = None
         self.has_unverifiable_instruction = False
         # Destination types this scan may decrypt.
         # ERC-681 sets one type from the chain id and token contract. Solana Pay sets one type from
-        # the spl-token mint. Bitcoin sets bitcoin_address.
+        # the spl-token mint. tron: sets one type from the token contract. Bitcoin sets bitcoin_address.
         # Empty when the QR has no secret-key instruction.
         self.expected_secret_key_types: List[DestinationType] = []
 
@@ -193,8 +214,13 @@ class QRParser:
             return
 
         scheme = uri.scheme.lower()
-        if scheme in ("ethereum", "solana"):
-            transfer = _parse_erc681(text) if scheme == "ethereum" else _parse_solana_pay(text)
+        if scheme in ("ethereum", "solana", "tron"):
+            if scheme == "ethereum":
+                transfer = _parse_erc681(text)
+            elif scheme == "solana":
+                transfer = _parse_solana_pay(text)
+            else:
+                transfer = _parse_tron(text)
             if transfer is None:
                 # Not a transfer this SDK can bind. Keep the raw text so it is unknown.
                 self.destinations.append(QrDestination(value=text))

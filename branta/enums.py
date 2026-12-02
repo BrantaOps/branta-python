@@ -95,13 +95,38 @@ def is_solana_type(destination_type: DestinationType) -> bool:
     return any(rail.type == destination_type for rail in SOLANA_TOKEN_RAILS)
 
 
+@dataclass(frozen=True)
+class TronTokenRail:
+    contract: str
+    type: DestinationType
+
+
+# tron:<recipient>?token=<contract> rails.
+# The contract selects one destination type. Contracts are base58, so they are case-sensitive.
+TRON_TOKEN_RAILS: Tuple[TronTokenRail, ...] = (
+    TronTokenRail("TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", DestinationType.UsdtTron),
+)
+
+
+def tron_token_type(contract: str) -> Optional[DestinationType]:
+    for rail in TRON_TOKEN_RAILS:
+        if rail.contract == contract:
+            return rail.type
+    return None
+
+
+def is_tron_type(destination_type: DestinationType) -> bool:
+    """Tron addresses are case-sensitive base58."""
+    return any(rail.type == destination_type for rail in TRON_TOKEN_RAILS)
+
+
 # Address rails that add_payment encrypts with one UUID secret.
-# Tron and TON are included so POST still works. They have no verify URI.
+# TON is included so POST still works. It has no verify URI.
 _UUID_SECRET_DESTINATION_TYPES = frozenset(
     {
         DestinationType.BitcoinAddress,
         *(rail.type for rail in EVM_TOKEN_RAILS),
-        DestinationType.UsdtTron,
+        *(rail.type for rail in TRON_TOKEN_RAILS),
         DestinationType.UsdtTon,
         DestinationType.UsdtSolana,
         DestinationType.UsdcSolana,
