@@ -1,11 +1,14 @@
 from branta.enums import (
     EVM_TOKEN_RAILS,
     SOLANA_TOKEN_RAILS,
+    TRON_TOKEN_RAILS,
     DestinationType,
     evm_token_type,
     is_secret_key_address_type,
     is_solana_type,
+    is_tron_type,
     solana_token_type,
+    tron_token_type,
 )
 
 
@@ -70,7 +73,7 @@ def test_is_secret_key_address_type_covers_bitcoin_evm_rails_and_post_only_types
     assert is_secret_key_address_type(DestinationType.BitcoinAddress)
     for rail in EVM_TOKEN_RAILS:
         assert is_secret_key_address_type(rail.type)
-    # Tron and TON still encrypt on add_payment. They have no verify URI.
+    # TON still encrypts on add_payment. It has no verify URI.
     for destination_type in (
         DestinationType.UsdtTron,
         DestinationType.UsdtTon,
@@ -99,3 +102,23 @@ def test_is_solana_type_covers_only_the_solana_tokens():
     assert is_solana_type(DestinationType.UsdtSolana)
     assert not is_solana_type(DestinationType.UsdtPolygon)
     assert not is_solana_type(DestinationType.BitcoinAddress)
+
+
+def test_tron_token_type_selects_by_contract():
+    assert [(rail.contract, rail.type) for rail in TRON_TOKEN_RAILS] == [
+        ("TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", DestinationType.UsdtTron)
+    ]
+    assert tron_token_type("TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t") == DestinationType.UsdtTron
+
+
+def test_tron_token_type_is_case_sensitive_and_misses_unlisted_contracts():
+    assert tron_token_type("TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t".lower()) is None
+    assert tron_token_type("T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb") is None
+    assert tron_token_type("") is None
+
+
+def test_is_tron_type_covers_only_usdt_tron():
+    assert is_tron_type(DestinationType.UsdtTron)
+    assert not is_tron_type(DestinationType.UsdtTon)
+    assert not is_tron_type(DestinationType.UsdtSolana)
+    assert not is_tron_type(DestinationType.BitcoinAddress)

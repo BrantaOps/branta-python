@@ -5,7 +5,14 @@ from urllib.parse import quote
 
 import pytest
 
-from branta.enums import EVM_TOKEN_RAILS, SOLANA_TOKEN_RAILS, BrantaEnvironment, DestinationType, VerifyStatus
+from branta.enums import (
+    EVM_TOKEN_RAILS,
+    SOLANA_TOKEN_RAILS,
+    TRON_TOKEN_RAILS,
+    BrantaEnvironment,
+    DestinationType,
+    VerifyStatus,
+)
 from branta.exceptions import BrantaPaymentException, IncompleteError
 from branta.extensions import to_normalized_hash
 from branta.models import Destination, Payment, Platform
@@ -1089,6 +1096,117 @@ class TestSolanaPayVerify:
         assert client.gets == []
 
 
+TRON_SWAPPED_RECIPIENT = "TBXSw8fM4jpQkGc6zZjsVABFpVN7UvXPdV"
+TRON_CONTRACT = TRON_TOKEN_RAILS[0].contract
+
+
+def tron_uri(
+    recipient: str,
+    encrypted: str,
+    secret: str = SECRET,
+    contract: str | None = TRON_CONTRACT,
+    extra: str = "",
+) -> str:
+    """`tron:` transfer URI. A None contract leaves out `token` (a native TRX request)."""
+    token = "" if contract is None else f"token={contract}&"
+    return (
+        f"tron:{recipient}?{token}{extra}"
+        f"branta_id={quote(encrypted, safe='')}&branta_secret={quote(secret, safe='')}"
+    )
+
+
+class TestTronVerify:
+    async def test_match_binds_the_recipient_and_sets_matched_destinations(self):
+        dest = await encrypted_secret_key_rail(USDT_TRON, DestinationType.UsdtTron, destination_id="zk-tron")
+        client = FakeClient()
+        client.payments = [Payment(destinations=[dest])]
+        result = await service(client).verify(tron_uri(USDT_TRON, dest.value))
+
+        assert result.status == VerifyStatus.Match
+        assert result.matched_destinations is not None
+        assert len(result.matched_destinations) == 1
+        assert result.matched_destinations[0].type == DestinationType.UsdtTron
+        assert result.matched_destinations[0].value == USDT_TRON
+        assert result.matched_destinations[0].is_encrypted is False
+
+    @pytest.mark.parametrize("amount", ["", "amount=1&", "amount=999999&"])
+    async def test_amount_is_not_bound(self, amount):
+        dest = await encrypted_secret_key_rail(USDT_TRON, DestinationType.UsdtTron)
+        client = FakeClient()
+        client.payments = [Payment(destinations=[dest])]
+        result = await service(client).verify(tron_uri(USDT_TRON, dest.value, extra=amount))
+        assert result.status == VerifyStatus.Match
+
+    async def test_swapped_recipient_is_tampered(self):
+        dest = await encrypted_secret_key_rail(USDT_TRON, DestinationType.UsdtTron)
+        client = FakeClient()
+        client.payments = [Payment(destinations=[dest])]
+        result = await service(client).verify(tron_uri(TRON_SWAPPED_RECIPIENT, dest.value))
+        assert result.status == VerifyStatus.Tampered
+        assert result.payments is None
+        assert "#k-" not in result.verify_url
+
+    async def test_recipient_differing_only_by_case_is_tampered(self):
+        dest = await encrypted_secret_key_rail(USDT_TRON, DestinationType.UsdtTron)
+        client = FakeClient()
+        client.payments = [Payment(destinations=[dest])]
+        result = await service(client).verify(tron_uri(USDT_TRON.replace("y", "Y"), dest.value))
+        assert result.status == VerifyStatus.Tampered
+
+    async def test_matched_tron_payment_leaves_sibling_rails_encrypted(self):
+        tron = await encrypted_secret_key_rail(USDT_TRON, DestinationType.UsdtTron, destination_id="zk-tron")
+        solana = await encrypted_secret_key_rail(
+            SOLANA_USDT_RECIPIENT, DestinationType.UsdtSolana, destination_id="zk-sol"
+        )
+        client = FakeClient()
+        client.payments = [Payment(destinations=[tron, solana])]
+        result = await service(client).verify(tron_uri(USDT_TRON, tron.value))
+
+        assert result.status == VerifyStatus.Match
+        dests = result.payments[0].destinations
+        assert dests[0].is_encrypted is False
+        assert dests[1].is_encrypted is True
+        assert [d.type for d in result.matched_destinations] == [DestinationType.UsdtTron]
+
+    async def test_scheme_and_keys_are_case_insensitive(self):
+        dest = await encrypted_secret_key_rail(USDT_TRON, DestinationType.UsdtTron)
+        client = FakeClient()
+        client.payments = [Payment(destinations=[dest])]
+        uri = (
+            f"TRON:{USDT_TRON}?TOKEN={TRON_CONTRACT}"
+            f"&Branta_Id={quote(dest.value, safe='')}&BRANTA_SECRET={SECRET}"
+        )
+        assert (await service(client).verify(uri)).status == VerifyStatus.Match
+
+    @pytest.mark.parametrize(
+        "name,uri",
+        [
+            ("no token (native TRX)", tron_uri(USDT_TRON, "abc", contract=None)),
+            ("unlisted contract", tron_uri(USDT_TRON, "abc", contract=USDT_TRON)),
+            ("lowercased contract", tron_uri(USDT_TRON, "abc", contract=TRON_CONTRACT.lower())),
+            ("recipient is not a Tron address", tron_uri("not-a-tron-address", "abc")),
+            ("recipient is a URL", tron_uri("https://example.com/pay", "abc")),
+            ("recipient is an EVM address", tron_uri("0x1111111111111111111111111111111111111111", "abc")),
+            ("slash before the recipient", tron_uri(f"/{USDT_TRON}", "abc")),
+            ("double slash before the recipient", tron_uri(f"//{USDT_TRON}", "abc")),
+            ("percent-encoded recipient", tron_uri("%54" + USDT_TRON[1:], "abc")),
+            ("trailing slash after the recipient", tron_uri(f"{USDT_TRON}/", "abc")),
+            ("no branta params", f"tron:{USDT_TRON}?token={TRON_CONTRACT}&amount=1"),
+        ],
+    )
+    async def test_incomplete_forms_are_unknown_without_get(self, name, uri):
+        client = FakeClient()
+        result = await service(client).verify(uri)
+        assert result.status == VerifyStatus.Unknown, name
+        assert client.gets == []
+
+    async def test_bare_tron_address_is_unknown_without_get(self):
+        client = FakeClient()
+        result = await service(client).verify(USDT_TRON)
+        assert result.status == VerifyStatus.Unknown
+        assert client.gets == []
+
+
 class TestRemovedChainSchemes:
     @pytest.mark.parametrize(
         "scheme,address",
@@ -1096,7 +1214,6 @@ class TestRemovedChainSchemes:
             ("pol", USDT_POLYGON),
             ("eth", USDT_POLYGON),
             ("bsc", USDT_POLYGON),
-            ("tron", USDT_TRON),
             ("ton", USDT_TON),
             ("sol", USDT_SOLANA),
             ("sol", USDC_SOLANA),
@@ -1115,10 +1232,12 @@ class TestRemovedChainSchemes:
         assert client.gets == []
 
 
-# Tron and TON can be posted but no URI verifies them.
+# TON can be posted but no URI verifies it.
 POST_ONLY_RAILS = [
-    (USDT_TRON, DestinationType.UsdtTron),
     (USDT_TON, DestinationType.UsdtTon),
+]
+TRON_RAILS = [
+    (USDT_TRON, DestinationType.UsdtTron),
 ]
 SOLANA_RAILS = [
     (SOLANA_USDT_RECIPIENT, DestinationType.UsdtSolana),
@@ -1129,7 +1248,7 @@ SOLANA_RAILS = [
 class TestStablecoinAddPayment:
     @pytest.mark.parametrize(
         "address,destination_type",
-        [(RAIL_DEPOSITS[rail.type], rail.type) for rail in EVM_TOKEN_RAILS] + POST_ONLY_RAILS + SOLANA_RAILS,
+        [(RAIL_DEPOSITS[rail.type], rail.type) for rail in EVM_TOKEN_RAILS] + POST_ONLY_RAILS + SOLANA_RAILS + TRON_RAILS,
         ids=lambda value: value.value if isinstance(value, DestinationType) else None,
     )
     async def test_add_payment_encrypts_secret_key_rail(self, address, destination_type):

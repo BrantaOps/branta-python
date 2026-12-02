@@ -1,6 +1,6 @@
 import pytest
 
-from branta.enums import EVM_TOKEN_RAILS, SOLANA_TOKEN_RAILS, DestinationType
+from branta.enums import EVM_TOKEN_RAILS, SOLANA_TOKEN_RAILS, TRON_TOKEN_RAILS, DestinationType
 from branta.parser import QRParser
 
 
@@ -483,6 +483,65 @@ class TestQRParserSolanaPay:
         assert parser.destination_type is None
 
 
+TRON_RECIPIENT = "T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb"
+TRON_CONTRACT = TRON_TOKEN_RAILS[0].contract
+
+
+class TestQRParserTron:
+    @pytest.mark.parametrize("rail", TRON_TOKEN_RAILS, ids=lambda rail: rail.type.value)
+    def test_every_rail_binds_recipient_and_one_type(self, rail):
+        parser = QRParser(
+            f"tron:{TRON_RECIPIENT}?token={rail.contract}&amount=50.0&branta_id=abc%2Bdef%3D&branta_secret=sec"
+        )
+        assert parser.destination == TRON_RECIPIENT
+        assert parser.destination_type == rail.type
+        assert len(parser.destinations) == 1
+        assert parser.destinations[0].secret_key is True
+        assert parser.expected_secret_key_types == [rail.type]
+        assert parser.on_chain_encryption_text == "abc+def="
+        assert parser.on_chain_encryption_secret == "sec"
+
+    def test_keeps_recipient_case_first_repeated_key_wins_and_fragment_is_not_read(self):
+        parser = QRParser(
+            f"TRON:{TRON_RECIPIENT}?TOKEN={TRON_CONTRACT}&token={TRON_RECIPIENT}"
+            f"&branta_id=id&branta_secret=sec#token={TRON_RECIPIENT}"
+        )
+        assert parser.destination == TRON_RECIPIENT
+        assert parser.destination_type == TRON_TOKEN_RAILS[0].type
+
+    @pytest.mark.parametrize(
+        "uri",
+        [
+            # No token: native TRX.
+            f"tron:{TRON_RECIPIENT}?amount=50.0&branta_id=abc&branta_secret=1234",
+            # The contract is not a listed token.
+            f"tron:{TRON_RECIPIENT}?token={TRON_RECIPIENT}&branta_id=abc&branta_secret=1234",
+            # Contracts are case-sensitive.
+            f"tron:{TRON_RECIPIENT}?token={TRON_CONTRACT.lower()}&branta_id=abc&branta_secret=1234",
+            # A URL is not a recipient.
+            f"tron:https://example.com/pay?token={TRON_CONTRACT}&branta_id=abc&branta_secret=1234",
+            # Recipient is too short, empty, missing its first character, or does not start with T.
+            f"tron:short?token={TRON_CONTRACT}&branta_id=abc&branta_secret=1234",
+            f"tron:?token={TRON_CONTRACT}&branta_id=abc&branta_secret=1234",
+            f"tron:{TRON_RECIPIENT[1:]}?token={TRON_CONTRACT}&branta_id=abc&branta_secret=1234",
+            f"tron:B{TRON_RECIPIENT[1:]}?token={TRON_CONTRACT}&branta_id=abc&branta_secret=1234",
+            # A slash, percent-encoding, or trailing slash is not the documented shape.
+            f"tron:/{TRON_RECIPIENT}?token={TRON_CONTRACT}&branta_id=abc&branta_secret=1234",
+            f"tron://{TRON_RECIPIENT}?token={TRON_CONTRACT}&branta_id=abc&branta_secret=1234",
+            f"tron:%54{TRON_RECIPIENT[1:]}?token={TRON_CONTRACT}&branta_id=abc&branta_secret=1234",
+            f"tron:{TRON_RECIPIENT}/?token={TRON_CONTRACT}&branta_id=abc&branta_secret=1234",
+            # The "?" is inside the fragment, so there is no query.
+            f"tron:{TRON_RECIPIENT}#x?token={TRON_CONTRACT}&branta_id=abc&branta_secret=1234",
+        ],
+    )
+    def test_incomplete_forms_do_not_bind(self, uri):
+        parser = QRParser(uri)
+        assert parser.expected_secret_key_types == []
+        assert parser.on_chain_encryption_text is None
+        assert parser.destination_type is None
+        assert parser.destinations[0].secret_key is False
+
+
 class TestQRParserRemovedChainSchemes:
     @pytest.mark.parametrize(
         "scheme,address",
@@ -490,7 +549,6 @@ class TestQRParserRemovedChainSchemes:
             ("pol", "0x278297528c32eCa01295B0d2135984d3442ec963"),
             ("eth", "0xBF5550253939187432Ef4dccE8089765d3DCb47f"),
             ("bsc", "0xBF5550253939187432Ef4dccE8089765d3DCb47f"),
-            ("tron", "T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb"),
             ("ton", "EQDtFpEwcFAEcRe5mLVh2N6C0y-_tur3BYOM93pEZPw390by"),
             ("sol", "7EqQdEULxWcraVx3mXKFjc84LhCkMGZCkRuDofycyinf"),
         ],

@@ -12,7 +12,14 @@ from urllib.parse import urlencode
 import pytest
 
 from branta.builder import PaymentBuilder
-from branta.enums import EVM_TOKEN_RAILS, SOLANA_TOKEN_RAILS, BrantaEnvironment, DestinationType, VerifyStatus
+from branta.enums import (
+    EVM_TOKEN_RAILS,
+    SOLANA_TOKEN_RAILS,
+    TRON_TOKEN_RAILS,
+    BrantaEnvironment,
+    DestinationType,
+    VerifyStatus,
+)
 from branta.exceptions import BrantaPaymentException
 from tests.live_helpers import make_service
 
@@ -51,9 +58,21 @@ def is_solana(destination_type: DestinationType) -> bool:
     return any(rail.type == destination_type for rail in SOLANA_TOKEN_RAILS)
 
 
+def tron_uri(destination_type: DestinationType, recipient: str, encrypted: str, secret: str) -> str:
+    rail = next(rail for rail in TRON_TOKEN_RAILS if rail.type == destination_type)
+    query = urlencode({"token": rail.contract, "branta_id": encrypted, "branta_secret": secret})
+    return f"tron:{recipient}?{query}"
+
+
+def is_tron(destination_type: DestinationType) -> bool:
+    return any(rail.type == destination_type for rail in TRON_TOKEN_RAILS)
+
+
 def transfer_uri(destination_type: DestinationType, recipient: str, encrypted: str, secret: str) -> str:
     if is_solana(destination_type):
         return solana_uri(destination_type, recipient, encrypted, secret)
+    if is_tron(destination_type):
+        return tron_uri(destination_type, recipient, encrypted, secret)
     rail = next(rail for rail in EVM_TOKEN_RAILS if rail.type == destination_type)
     query = urlencode(
         {"address": recipient, "uint256": "1000000", "branta_id": encrypted, "branta_secret": secret}
@@ -67,6 +86,9 @@ def uri_without_branta(destination_type: DestinationType, recipient: str) -> str
     if is_solana(destination_type):
         mint = next(rail.mint for rail in SOLANA_TOKEN_RAILS if rail.type == destination_type)
         return f"solana:{recipient}?spl-token={mint}&amount=1"
+    if is_tron(destination_type):
+        contract = next(rail.contract for rail in TRON_TOKEN_RAILS if rail.type == destination_type)
+        return f"tron:{recipient}?token={contract}"
     rail = next(rail for rail in EVM_TOKEN_RAILS if rail.type == destination_type)
     return f"ethereum:{rail.contract}@{rail.chain_id}/transfer?address={recipient}&uint256=1000000"
 
@@ -156,11 +178,16 @@ SECRET_KEY_RAILS = [
         "swapped": "H7yyW3Sf7DMRwpovc3DaAsJrkrZ7qxthwdxi45V1EgvA",
         "case_fold": False,
     },
+    {
+        "type": DestinationType.UsdtTron,
+        "address": "TBXSw8fM4jpQkGc6zZjsVABFpVN7UvXPdV",
+        "swapped": "TD5gsCwxykWsLN9aPrq2TAfNjByuZKYp4E",
+        "case_fold": False,
+    },
 ]
 
 # Encrypted on add_payment, but there is no verify URI for them.
 POST_ONLY_RAILS = [
-    {"type": DestinationType.UsdtTron, "address": "T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb", "scheme": "tron"},
     {"type": DestinationType.UsdtTon, "address": "EQDtFpEwcFAEcRe5mLVh2N6C0y-_tur3BYOM93pEZPw390by", "scheme": "ton"},
 ]
 
