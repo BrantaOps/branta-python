@@ -58,6 +58,19 @@ class TestProduction:
         "%3D%3D&branta_secret=f9b0fd20-b402-4cd2-b68f-3ae3db52dbf5"
     )
 
+    # Tron examples from the docs. They expire 2027-12-02 and need regenerating then.
+    TRON_USDT = (
+        "tron:TBXSw8fM4jpQkGc6zZjsVABFpVN7UvXPdV?token=TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t&branta_id=fM8foOG94"
+        "i%2BbBwS04LKo8S3RNXK%2FeHDQ6D5ynVumLn1Xg6%2FJF6h2Mv%2F4H7CKYG1w%2FkqPE7VCuRIG%2B3q35rg%3D&branta_sec"
+        "ret=8a1e8a6c-8103-41ca-b70f-bcb241212bc1"
+    )
+    TRON_TAMPERED = (
+        "tron:TD5gsCwxykWsLN9aPrq2TAfNjByuZKYp4E?token=TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t&branta_id=fM8foOG94"
+        "i%2BbBwS04LKo8S3RNXK%2FeHDQ6D5ynVumLn1Xg6%2FJF6h2Mv%2F4H7CKYG1w%2FkqPE7VCuRIG%2B3q35rg%3D&branta_sec"
+        "ret=8a1e8a6c-8103-41ca-b70f-bcb241212bc1"
+    )
+    BARE_TRON = "TBXSw8fM4jpQkGc6zZjsVABFpVN7UvXPdV"
+
     @pytest.fixture(autouse=True)
     def _service(self):
         self.service = make_service(BrantaEnvironment.Production)
@@ -97,6 +110,23 @@ class TestProduction:
         assert result.status == VerifyStatus.Tampered
         assert result.payments is None
         assert "#k-" not in result.verify_url
+
+    async def test_tron_usdt_matches(self):
+        result = await self.service.verify(self.TRON_USDT)
+        assert result.status == VerifyStatus.Match
+        assert result.payments
+        assert [d.type.value for d in result.matched_destinations] == ["usdt_tron"]
+
+    async def test_tron_swapped_recipient_is_tampered(self):
+        result = await self.service.verify(self.TRON_TAMPERED)
+        assert result.status == VerifyStatus.Tampered
+        assert result.payments is None
+        assert "#k-" not in result.verify_url
+
+    async def test_bare_tron_address_is_unknown(self):
+        result = await self.service.verify(self.BARE_TRON)
+        assert result.status == VerifyStatus.Unknown
+        assert result.payments is None
 
 
 # Staging examples from the docs: one ERC-681 transfer per EVM rail, plus a swapped-address copy of five.
@@ -214,6 +244,26 @@ STAGING_SOLANA_TAMPERED = {
     ),
 }
 STAGING_BARE_SOLANA = "H7yyW3Sf7DMRwpovc3DaAsJrkrZ7qxthwdxi45V1EgvA"
+
+# Staging Tron examples from the docs. They expire 2027-12-02 and need regenerating then.
+STAGING_TRON_USDT = (
+    "tron:TBXSw8fM4jpQkGc6zZjsVABFpVN7UvXPdV?token=TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t&branta_id=wXFtIbtQ2"
+    "Ld8ZMi4kJjdvju3HQboo%2FqvtYRHXobJPWtpb6XcqSftSezRaostYsNMvcv8U0Bw5MWMS4T9F1o%3D&branta_secret=d655f3"
+    "dd-05d3-42b4-ae2f-51d550b86272"
+)
+STAGING_TRON_TAMPERED = (
+    "tron:TD5gsCwxykWsLN9aPrq2TAfNjByuZKYp4E?token=TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t&branta_id=wXFtIbtQ2"
+    "Ld8ZMi4kJjdvju3HQboo%2FqvtYRHXobJPWtpb6XcqSftSezRaostYsNMvcv8U0Bw5MWMS4T9F1o%3D&branta_secret=d655f3"
+    "dd-05d3-42b4-ae2f-51d550b86272"
+)
+STAGING_TRON_WITHOUT_BRANTA = (
+    "tron:TBXSw8fM4jpQkGc6zZjsVABFpVN7UvXPdV?token=TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"
+)
+STAGING_TRON_WITHOUT_TOKEN = (
+    "tron:TBXSw8fM4jpQkGc6zZjsVABFpVN7UvXPdV?branta_id=wXFtIbtQ2Ld8ZMi4kJjdvju3HQboo%2FqvtYRHXobJPWtpb6Xc"
+    "qSftSezRaostYsNMvcv8U0Bw5MWMS4T9F1o%3D&branta_secret=d655f3dd-05d3-42b4-ae2f-51d550b86272"
+)
+STAGING_BARE_TRON = "TBXSw8fM4jpQkGc6zZjsVABFpVN7UvXPdV"
 
 
 @pytest.mark.timeout(TIMEOUT)
@@ -339,5 +389,27 @@ class TestStaging:
 
     async def test_bare_solana_address_is_unknown(self):
         result = await self.service.verify(STAGING_BARE_SOLANA)
+        assert result.status == VerifyStatus.Unknown
+        assert result.payments is None
+
+    async def test_tron_usdt_matches(self):
+        result = await self.service.verify(STAGING_TRON_USDT)
+        assert result.status == VerifyStatus.Match
+        assert result.payments
+        assert [d.type.value for d in result.matched_destinations] == ["usdt_tron"]
+
+    async def test_tron_swapped_recipient_is_tampered(self):
+        result = await self.service.verify(STAGING_TRON_TAMPERED)
+        assert result.status == VerifyStatus.Tampered
+        assert result.payments is None
+        assert "#k-" not in result.verify_url
+
+    @pytest.mark.parametrize(
+        "uri",
+        [STAGING_TRON_WITHOUT_BRANTA, STAGING_TRON_WITHOUT_TOKEN, STAGING_BARE_TRON],
+        ids=["tron-without-branta", "tron-without-token", "bare-tron-address"],
+    )
+    async def test_tron_without_a_verifiable_form_is_unknown(self, uri):
+        result = await self.service.verify(uri)
         assert result.status == VerifyStatus.Unknown
         assert result.payments is None
