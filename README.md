@@ -23,24 +23,20 @@ async def main(scanned_or_pasted: str) -> None:
     result = await service.verify(scanned_or_pasted)
 
     if result.status == VerifyStatus.Match:
-        payment = result.payments[0]
-        # Show the card. Link it to result.verify_url.
-        # For EVM stablecoins, the token is on result.matched_destinations[i].type.
-        # Pay from matched_destinations, not from the raw QR.
-        print(payment.destinations[0].value, result.verify_url)
+        # verified: result.payments, result.matched_destinations, result.verify_url
+        pass
+    elif result.status == VerifyStatus.Unknown:
+        pass
     elif result.status == VerifyStatus.Tampered:
-        # Destination was altered. Warn. Do not show a verified card.
-        print(result.verify_url)
+        pass
     elif result.status == VerifyStatus.Incomplete:
-        # Branta could not complete the check. Tell the user. Do not block send.
-        print(result.verify_url)
-    # VerifyStatus.Unknown: not in Branta. Show nothing.
+        pass
 
 
 asyncio.run(main("bitcoin:bc1q…?branta_id=…&branta_secret=…"))
 ```
 
-Rules for each status: [Status rules](https://developer.branta.pro/setup/send/status-rules). Supported types: [Destination types](https://developer.branta.pro/destination-types).
+What to show for each status: [Send](https://developer.branta.pro/setup/send). What produces each status: [Status rules](https://developer.branta.pro/setup/send/status-rules).
 
 ## Receive
 
@@ -70,7 +66,7 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-`add_payment` accepts the types on [Destination types](https://developer.branta.pro/destination-types). Pass the type for stablecoins. A bare address is not auto-detected. `UsdtTon` also encrypts and posts, but no URI verifies it.
+`add_payment` accepts the types on [Destination types](https://developer.branta.pro/destination-types).
 
 ### Brand
 
@@ -85,11 +81,11 @@ payment = (
 )
 ```
 
-`add_payment` sends it as `brand`. `PaymentBuilder.set_child_platform` and `Payment.child_platform` are deprecated. They still work, `set_child_platform` emits a `DeprecationWarning`, and both map to `brand`.
+`add_payment` sends it as `brand`.
 
 ### HMAC signing
 
-If Branta enabled Require HMAC on your platform, create a Secret in Guardrail and set it as `hmac_secret`. The service signs each `add_payment`. Keep it server-side. See [HMAC signing](https://developer.branta.pro/setup/receive/hmac-signing).
+Create a Secret in Guardrail and set it as `hmac_secret`. The service signs each `add_payment`. Keep it server-side. See [HMAC signing](https://developer.branta.pro/setup/receive/hmac-signing).
 
 ```python
 service = BrantaService(
