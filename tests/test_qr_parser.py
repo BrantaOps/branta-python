@@ -617,6 +617,45 @@ class TestQRParserTon:
         assert parser.destination_type is None
         assert parser.destinations[0].secret_key is False
 
+    @pytest.mark.parametrize(
+        "head",
+        [
+            # Userinfo is not bound, even when it looks like an address or the host.
+            "ton://x@transfer/{r}",
+            "ton://{o}@transfer/{r}",
+            "ton://transfer@transfer/{r}",
+            # A port, even an empty one, is not bound.
+            "ton://transfer:80/{r}",
+            "ton://transfer:/{r}",
+            # The host is case-sensitive.
+            "ton://TRANSFER/{r}",
+            # Dot segments are not resolved.
+            "ton://transfer/{o}/../{r}",
+            "ton://transfer/./{r}",
+            # A percent-encoded recipient is not decoded.
+            "ton://transfer/%45{r1}",
+        ],
+    )
+    def test_does_not_bind_userinfo_port_host_case_or_dot_segments(self, head):
+        other = "EQDtFpEwcFAEcRe5mLVh2N6C0y-_tur3BYOM93pEZPw390by"
+        uri = head.format(r=TON_RECIPIENT, o=other, r1=TON_RECIPIENT[1:]) + f"?jetton={TON_MASTER}&{TON_BRANTA}"
+        parser = QRParser(uri)
+        assert parser.destination_type is None
+        assert parser.expected_secret_key_types == []
+        assert parser.on_chain_encryption_text is None
+        assert parser.on_chain_encryption_secret is None
+        assert parser.has_branta_params() is False
+        assert parser.destinations[0].secret_key is False
+
+    def test_plain_transfer_form_still_binds_as_positive_control(self):
+        parser = QRParser(f"ton://transfer/{TON_RECIPIENT}?jetton={TON_MASTER}&{TON_BRANTA}")
+        assert parser.destination == TON_RECIPIENT
+        assert parser.destination_type == TON_TOKEN_RAILS[0].type
+        assert parser.expected_secret_key_types == [TON_TOKEN_RAILS[0].type]
+        assert parser.on_chain_encryption_text == "abc"
+        assert parser.on_chain_encryption_secret == "1234"
+        assert parser.destinations[0].secret_key is True
+
 
 class TestQRParserRemovedChainSchemes:
     @pytest.mark.parametrize(
