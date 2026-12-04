@@ -120,14 +120,38 @@ def is_tron_type(destination_type: DestinationType) -> bool:
     return any(rail.type == destination_type for rail in TRON_TOKEN_RAILS)
 
 
+@dataclass(frozen=True)
+class TonTokenRail:
+    master: str
+    type: DestinationType
+
+
+# ton://transfer/<recipient>?jetton=<master> rails.
+# The jetton master selects one destination type. Masters are base64url, so they are case-sensitive.
+TON_TOKEN_RAILS: Tuple[TonTokenRail, ...] = (
+    TonTokenRail("EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs", DestinationType.UsdtTon),
+)
+
+
+def ton_token_type(master: str) -> Optional[DestinationType]:
+    for rail in TON_TOKEN_RAILS:
+        if rail.master == master:
+            return rail.type
+    return None
+
+
+def is_ton_type(destination_type: DestinationType) -> bool:
+    """TON addresses are case-sensitive base64url, and one wallet has several string forms."""
+    return any(rail.type == destination_type for rail in TON_TOKEN_RAILS)
+
+
 # Address rails that add_payment encrypts with one UUID secret.
-# TON is included so POST still works. It has no verify URI.
 _UUID_SECRET_DESTINATION_TYPES = frozenset(
     {
         DestinationType.BitcoinAddress,
         *(rail.type for rail in EVM_TOKEN_RAILS),
         *(rail.type for rail in TRON_TOKEN_RAILS),
-        DestinationType.UsdtTon,
+        *(rail.type for rail in TON_TOKEN_RAILS),
         DestinationType.UsdtSolana,
         DestinationType.UsdcSolana,
     }

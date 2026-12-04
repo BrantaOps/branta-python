@@ -4,7 +4,7 @@ Python SDK published on PyPI as `branta`. Consumers (wallets, platforms, parent 
 
 ## Behavior contract
 
-What `verify` returns and how ERC-681, Solana Pay, and `tron:` URIs are parsed: [Status rules](https://developer.branta.pro/setup/send/status-rules). Which rails encrypt with what key: [Encryption](https://developer.branta.pro/setup/receive/encryption). Send handling is on [Send](https://developer.branta.pro/setup/send), and the type list on [Destination types](https://developer.branta.pro/destination-types). Do not restate them here. Change the docs first, then the SDK.
+What `verify` returns and how ERC-681, Solana Pay, `tron:`, and `ton://transfer` URIs are parsed: [Status rules](https://developer.branta.pro/setup/send/status-rules). Which rails encrypt with what key: [Encryption](https://developer.branta.pro/setup/receive/encryption). Send handling is on [Send](https://developer.branta.pro/setup/send), and the type list on [Destination types](https://developer.branta.pro/destination-types). Do not restate them here. Change the docs first, then the SDK.
 
 Invariants that break silently. Check them before you change `verify` or `addPayment`:
 
@@ -21,7 +21,7 @@ Invariants that break silently. Check them before you change `verify` or `addPay
 - The contract's names are snake_case here: `add_payment`, `matched_destinations`, `verify_url`.
 - `Destination.id` is sent as `zk_id`. `zk: true` is always sent.
 - `verify` parses first. Multi-value payloads go through `QRParser` whether they came from a scan or a paste.
-- `DestinationType` is only what `add_payment` accepts. It also includes `usdt_ton`. It can be posted but no URI verifies it, and it is not on the public Destination types page. There is no `usdc_ton`.
+- `DestinationType` is only what `add_payment` accepts. There is no `usdc_ton`. It waits on a named TON USDC jetton master.
 - `PaymentBuilder.set_brand` and `Payment.brand` are the names. The wire field is `brand`; never send `child_platform`. `set_child_platform` and `Payment.child_platform` stay only as deprecated aliases (`set_child_platform` warns and delegates to `set_brand`). Effective brand is `brand` if set, otherwise `child_platform`. Parsing accepts either (`brand` wins) and mirrors it into `child_platform`.
 - Do not reintroduce `BrantaClientOptions`, `PrivacyMode`, `BrantaServerBaseUrl`, `set_zk`, or `get_payments_by_qr_code`.
 
@@ -49,4 +49,4 @@ pip install -e ".[dev]"
 - Async throughout — `BrantaService` and `BrantaClient` methods are `async def`.
 - Python snake_case for public attributes and methods.
 - `BrantaService` takes one `BrantaApiOptions` (`environment`, `api_key`, `hmac_secret`). `hmac_secret` signs `POST /v2/payments` for platforms with Require HMAC on; it is not deprecated. Inject `client`, `aes_encryption`, and `secret_generator` as keyword arguments in tests.
-- The public API is whatever `branta/__init__.py` exports. The rail tables (`EVM_TOKEN_RAILS`, `evm_token_type`, `SOLANA_TOKEN_RAILS`, `solana_token_type`, `TRON_TOKEN_RAILS`, `tron_token_type`, `is_tron_type`) and `is_secret_key_address_type` stay internal.
+- The public API is whatever `branta/__init__.py` exports. The rail tables (`EVM_TOKEN_RAILS`, `evm_token_type`, `SOLANA_TOKEN_RAILS`, `solana_token_type`, `TRON_TOKEN_RAILS`, `tron_token_type`, `is_tron_type`, `TON_TOKEN_RAILS`, `ton_token_type`, `is_ton_type`) and `is_secret_key_address_type` stay internal.
