@@ -245,7 +245,7 @@ STAGING_SOLANA_TAMPERED = {
 }
 STAGING_BARE_SOLANA = "H7yyW3Sf7DMRwpovc3DaAsJrkrZ7qxthwdxi45V1EgvA"
 
-# Staging Tron examples from the docs. They expire 2027-12-02 and need regenerating then.
+# Staging Tron examples from the docs. They expire 2027-12-02 (the TON examples, 2027-12-04) and need regenerating then.
 STAGING_TRON_USDT = (
     "tron:TBXSw8fM4jpQkGc6zZjsVABFpVN7UvXPdV?token=TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t&branta_id=wXFtIbtQ2"
     "Ld8ZMi4kJjdvju3HQboo%2FqvtYRHXobJPWtpb6XcqSftSezRaostYsNMvcv8U0Bw5MWMS4T9F1o%3D&branta_secret=d655f3"
@@ -264,6 +264,28 @@ STAGING_TRON_WITHOUT_TOKEN = (
     "qSftSezRaostYsNMvcv8U0Bw5MWMS4T9F1o%3D&branta_secret=d655f3dd-05d3-42b4-ae2f-51d550b86272"
 )
 STAGING_BARE_TRON = "TBXSw8fM4jpQkGc6zZjsVABFpVN7UvXPdV"
+
+# Staging TON examples from the docs. They expire 2027-12-04 and need regenerating then.
+STAGING_TON_USDT = (
+    "ton://transfer/EQDtFpEwcFAEcRe5mLVh2N6C0y-_tur3BYOM93pEZPw390by?jetton=EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kC"
+    "ixRv7Nw2Id_sDs&branta_id=1gVqK%2BJEduLueAPOVVn%2FLwcfANIiPdU%2BhmruYrQcyHEPADC7oo%2BBOrJHQ6QUkekzakpKTta"
+    "wdnGK4eR5GaNKndooVd2qbR2eOpC5tg%3D%3D&branta_secret=196d0478-3b6f-4214-84e6-3d01786bd367"
+)
+STAGING_TON_TAMPERED = (
+    "ton://transfer/UQDYzZmfsrGzhObKJUw4gzdeIxEai3jAFbiGKGwxvxHinf4K?jetton=EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kC"
+    "ixRv7Nw2Id_sDs&branta_id=1gVqK%2BJEduLueAPOVVn%2FLwcfANIiPdU%2BhmruYrQcyHEPADC7oo%2BBOrJHQ6QUkekzakpKTta"
+    "wdnGK4eR5GaNKndooVd2qbR2eOpC5tg%3D%3D&branta_secret=196d0478-3b6f-4214-84e6-3d01786bd367"
+)
+STAGING_TON_WITHOUT_BRANTA = (
+    "ton://transfer/EQDtFpEwcFAEcRe5mLVh2N6C0y-_tur3BYOM93pEZPw390by?jetton=EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kC"
+    "ixRv7Nw2Id_sDs"
+)
+STAGING_TON_WITHOUT_JETTON = (
+    "ton://transfer/EQDtFpEwcFAEcRe5mLVh2N6C0y-_tur3BYOM93pEZPw390by?branta_id=1gVqK%2BJEduLueAPOVVn%2FLwcfANI"
+    "iPdU%2BhmruYrQcyHEPADC7oo%2BBOrJHQ6QUkekzakpKTtawdnGK4eR5GaNKndooVd2qbR2eOpC5tg%3D%3D&branta_secret=196d0"
+    "478-3b6f-4214-84e6-3d01786bd367"
+)
+STAGING_BARE_TON = "EQDtFpEwcFAEcRe5mLVh2N6C0y-_tur3BYOM93pEZPw390by"
 
 
 @pytest.mark.timeout(TIMEOUT)
@@ -410,6 +432,28 @@ class TestStaging:
         ids=["tron-without-branta", "tron-without-token", "bare-tron-address"],
     )
     async def test_tron_without_a_verifiable_form_is_unknown(self, uri):
+        result = await self.service.verify(uri)
+        assert result.status == VerifyStatus.Unknown
+        assert result.payments is None
+
+    async def test_ton_usdt_matches(self):
+        result = await self.service.verify(STAGING_TON_USDT)
+        assert result.status == VerifyStatus.Match
+        assert result.payments
+        assert [d.type.value for d in result.matched_destinations] == ["usdt_ton"]
+
+    async def test_ton_swapped_recipient_is_tampered(self):
+        result = await self.service.verify(STAGING_TON_TAMPERED)
+        assert result.status == VerifyStatus.Tampered
+        assert result.payments is None
+        assert "#k-" not in result.verify_url
+
+    @pytest.mark.parametrize(
+        "uri",
+        [STAGING_TON_WITHOUT_BRANTA, STAGING_TON_WITHOUT_JETTON, STAGING_BARE_TON],
+        ids=["ton-without-branta", "ton-without-jetton", "bare-ton-address"],
+    )
+    async def test_ton_without_a_verifiable_form_is_unknown(self, uri):
         result = await self.service.verify(uri)
         assert result.status == VerifyStatus.Unknown
         assert result.payments is None

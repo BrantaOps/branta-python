@@ -42,6 +42,10 @@ def test_does_not_export_rail_family_internals():
         "TronTokenRail",
         "tron_token_type",
         "is_tron_type",
+        "TON_TOKEN_RAILS",
+        "TonTokenRail",
+        "ton_token_type",
+        "is_ton_type",
         "is_secret_key_address_type",
     ):
         assert not hasattr(branta, name), name

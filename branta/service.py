@@ -6,7 +6,14 @@ from dataclasses import replace
 from typing import Dict, List, Optional, Set
 from urllib.parse import quote
 
-from branta.enums import DestinationType, VerifyStatus, is_secret_key_address_type, is_solana_type, is_tron_type
+from branta.enums import (
+    DestinationType,
+    VerifyStatus,
+    is_secret_key_address_type,
+    is_solana_type,
+    is_ton_type,
+    is_tron_type,
+)
 from branta.exceptions import BrantaPaymentException, IncompleteError
 from branta.extensions import get_base_url, get_derived_key_type, to_normalized_hash, to_url_fragment
 from branta.models import AddPaymentResult, Destination, Payment, Platform, VerifyResult, effective_brand
@@ -64,8 +71,8 @@ def _is_bech32(value: str) -> bool:
 
 
 def _addresses_match(left: str, right: str, case_sensitive: bool = False) -> bool:
-    # Solana and Tron addresses are base58, so compare them exactly. Skip the bech32 and 0x folds:
-    # a base58 address can begin with "bc1".
+    # Solana and Tron addresses are base58 and TON addresses are base64url, so compare them exactly.
+    # Skip the bech32 and 0x folds: a base58 address can begin with "bc1".
     if case_sensitive:
         return left == right
     if _is_bech32(left) and _is_bech32(right):
@@ -265,7 +272,7 @@ class BrantaService:
             if expected_secret_key_address is not None and not _addresses_match(
                 decrypted,
                 expected_secret_key_address,
-                is_solana_type(destination.type) or is_tron_type(destination.type),
+                is_solana_type(destination.type) or is_tron_type(destination.type) or is_ton_type(destination.type),
             ):
                 continue
             if expected_secret_key_address is not None:

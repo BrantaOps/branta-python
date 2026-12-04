@@ -15,6 +15,7 @@ from branta.builder import PaymentBuilder
 from branta.enums import (
     EVM_TOKEN_RAILS,
     SOLANA_TOKEN_RAILS,
+    TON_TOKEN_RAILS,
     TRON_TOKEN_RAILS,
     BrantaEnvironment,
     DestinationType,
@@ -68,11 +69,23 @@ def is_tron(destination_type: DestinationType) -> bool:
     return any(rail.type == destination_type for rail in TRON_TOKEN_RAILS)
 
 
+def ton_uri(destination_type: DestinationType, recipient: str, encrypted: str, secret: str) -> str:
+    rail = next(rail for rail in TON_TOKEN_RAILS if rail.type == destination_type)
+    query = urlencode({"jetton": rail.master, "branta_id": encrypted, "branta_secret": secret})
+    return f"ton://transfer/{recipient}?{query}"
+
+
+def is_ton(destination_type: DestinationType) -> bool:
+    return any(rail.type == destination_type for rail in TON_TOKEN_RAILS)
+
+
 def transfer_uri(destination_type: DestinationType, recipient: str, encrypted: str, secret: str) -> str:
     if is_solana(destination_type):
         return solana_uri(destination_type, recipient, encrypted, secret)
     if is_tron(destination_type):
         return tron_uri(destination_type, recipient, encrypted, secret)
+    if is_ton(destination_type):
+        return ton_uri(destination_type, recipient, encrypted, secret)
     rail = next(rail for rail in EVM_TOKEN_RAILS if rail.type == destination_type)
     query = urlencode(
         {"address": recipient, "uint256": "1000000", "branta_id": encrypted, "branta_secret": secret}
@@ -89,6 +102,9 @@ def uri_without_branta(destination_type: DestinationType, recipient: str) -> str
     if is_tron(destination_type):
         contract = next(rail.contract for rail in TRON_TOKEN_RAILS if rail.type == destination_type)
         return f"tron:{recipient}?token={contract}"
+    if is_ton(destination_type):
+        master = next(rail.master for rail in TON_TOKEN_RAILS if rail.type == destination_type)
+        return f"ton://transfer/{recipient}?jetton={master}"
     rail = next(rail for rail in EVM_TOKEN_RAILS if rail.type == destination_type)
     return f"ethereum:{rail.contract}@{rail.chain_id}/transfer?address={recipient}&uint256=1000000"
 
@@ -184,11 +200,12 @@ SECRET_KEY_RAILS = [
         "swapped": "TD5gsCwxykWsLN9aPrq2TAfNjByuZKYp4E",
         "case_fold": False,
     },
-]
-
-# Encrypted on add_payment, but there is no verify URI for them.
-POST_ONLY_RAILS = [
-    {"type": DestinationType.UsdtTon, "address": "EQDtFpEwcFAEcRe5mLVh2N6C0y-_tur3BYOM93pEZPw390by", "scheme": "ton"},
+    {
+        "type": DestinationType.UsdtTon,
+        "address": "EQDtFpEwcFAEcRe5mLVh2N6C0y-_tur3BYOM93pEZPw390by",
+        "swapped": "UQDYzZmfsrGzhObKJUw4gzdeIxEai3jAFbiGKGwxvxHinf4K",
+        "case_fold": False,
+    },
 ]
 
 
@@ -225,22 +242,6 @@ async def test_secret_key_round_trip(rail):
 
     no_branta = await svc.verify(uri_without_branta(rail["type"], rail["address"]))
     assert no_branta.status == VerifyStatus.Unknown
-
-
-@pytest.mark.timeout(TIMEOUT)
-@pytest.mark.parametrize("rail", POST_ONLY_RAILS, ids=lambda r: r["type"].value)
-async def test_post_only_rail_encrypts_but_does_not_verify(rail):
-    svc = make_service(BrantaEnvironment.Staging)
-    added = await svc.add_payment(
-        PaymentBuilder().add_destination(rail["address"], rail["type"]).set_ttl(180).build()
-    )
-    encrypted = added.payment.destinations[0].value
-    assert added.payment.destinations[0].type == rail["type"]
-    assert encrypted != rail["address"]
-
-    query = urlencode({"branta_id": encrypted, "branta_secret": added.secret})
-    result = await svc.verify(f"{rail['scheme']}:{rail['address']}?{query}")
-    assert result.status == VerifyStatus.Unknown
 
 
 @pytest.mark.timeout(TIMEOUT)

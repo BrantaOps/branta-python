@@ -8,6 +8,7 @@ import pytest
 from branta.enums import (
     EVM_TOKEN_RAILS,
     SOLANA_TOKEN_RAILS,
+    TON_TOKEN_RAILS,
     TRON_TOKEN_RAILS,
     BrantaEnvironment,
     DestinationType,
@@ -1207,6 +1208,115 @@ class TestTronVerify:
         assert client.gets == []
 
 
+TON_SWAPPED_RECIPIENT = "UQDYzZmfsrGzhObKJUw4gzdeIxEai3jAFbiGKGwxvxHinf4K"
+TON_MASTER = TON_TOKEN_RAILS[0].master
+
+
+def ton_uri(
+    recipient: str,
+    encrypted: str,
+    secret: str = SECRET,
+    master: str | None = TON_MASTER,
+    extra: str = "",
+) -> str:
+    """`ton://transfer` URI. A None master leaves out `jetton` (a native Toncoin transfer)."""
+    jetton = "" if master is None else f"jetton={master}&"
+    return (
+        f"ton://transfer/{recipient}?{jetton}{extra}"
+        f"branta_id={quote(encrypted, safe='')}&branta_secret={quote(secret, safe='')}"
+    )
+
+
+class TestTonVerify:
+    async def test_match_binds_the_recipient_and_sets_matched_destinations(self):
+        dest = await encrypted_secret_key_rail(USDT_TON, DestinationType.UsdtTon, destination_id="zk-ton")
+        client = FakeClient()
+        client.payments = [Payment(destinations=[dest])]
+        result = await service(client).verify(ton_uri(USDT_TON, dest.value))
+
+        assert result.status == VerifyStatus.Match
+        assert result.matched_destinations is not None
+        assert len(result.matched_destinations) == 1
+        assert result.matched_destinations[0].type == DestinationType.UsdtTon
+        assert result.matched_destinations[0].value == USDT_TON
+        assert result.matched_destinations[0].is_encrypted is False
+
+    @pytest.mark.parametrize("extra", ["", "amount=1&", "amount=999999&", "text=hello&", "exp=1900000000&"])
+    async def test_amount_text_and_exp_are_not_bound(self, extra):
+        dest = await encrypted_secret_key_rail(USDT_TON, DestinationType.UsdtTon)
+        client = FakeClient()
+        client.payments = [Payment(destinations=[dest])]
+        result = await service(client).verify(ton_uri(USDT_TON, dest.value, extra=extra))
+        assert result.status == VerifyStatus.Match
+
+    async def test_swapped_recipient_is_tampered(self):
+        dest = await encrypted_secret_key_rail(USDT_TON, DestinationType.UsdtTon)
+        client = FakeClient()
+        client.payments = [Payment(destinations=[dest])]
+        result = await service(client).verify(ton_uri(TON_SWAPPED_RECIPIENT, dest.value))
+        assert result.status == VerifyStatus.Tampered
+        assert result.payments is None
+        assert "#k-" not in result.verify_url
+
+    async def test_recipient_differing_only_by_case_is_tampered(self):
+        dest = await encrypted_secret_key_rail(USDT_TON, DestinationType.UsdtTon)
+        client = FakeClient()
+        client.payments = [Payment(destinations=[dest])]
+        result = await service(client).verify(ton_uri(USDT_TON.replace("Q", "q", 1), dest.value))
+        assert result.status == VerifyStatus.Tampered
+
+    async def test_other_form_of_the_same_wallet_is_tampered(self):
+        dest = await encrypted_secret_key_rail(USDT_TON, DestinationType.UsdtTon)
+        client = FakeClient()
+        client.payments = [Payment(destinations=[dest])]
+        # Same 46 trailing characters, non-bounceable prefix. The scan binds the exact string.
+        result = await service(client).verify(ton_uri(f"UQ{USDT_TON[2:]}", dest.value))
+        assert result.status == VerifyStatus.Tampered
+
+    async def test_scheme_and_keys_are_case_insensitive(self):
+        dest = await encrypted_secret_key_rail(USDT_TON, DestinationType.UsdtTon)
+        client = FakeClient()
+        client.payments = [Payment(destinations=[dest])]
+        uri = (
+            f"TON://transfer/{USDT_TON}?JETTON={TON_MASTER}"
+            f"&Branta_Id={quote(dest.value, safe='')}&BRANTA_SECRET={SECRET}"
+        )
+        assert (await service(client).verify(uri)).status == VerifyStatus.Match
+
+    @pytest.mark.parametrize(
+        "name,uri",
+        [
+            ("no jetton (native Toncoin)", ton_uri(USDT_TON, "abc", master=None)),
+            ("unlisted master", ton_uri(USDT_TON, "abc", master=USDT_TON)),
+            ("lowercased master", ton_uri(USDT_TON, "abc", master=TON_MASTER.lower())),
+            ("recipient is not a TON address", ton_uri("not-a-ton-address", "abc")),
+            ("recipient is a Tron address", ton_uri(USDT_TRON, "abc")),
+            ("recipient is a 49-character string", ton_uri(f"{USDT_TON}A", "abc")),
+            ("recipient is the raw form", ton_uri("0:" + "83dfd552e63729b4" * 4, "abc")),
+            ("empty recipient", ton_uri("", "abc")),
+            ("slash before the recipient", ton_uri(f"/{USDT_TON}", "abc")),
+            ("percent-encoded recipient", ton_uri("%45" + USDT_TON[1:], "abc")),
+            ("trailing slash after the recipient", ton_uri(f"{USDT_TON}/", "abc")),
+            ("wrong host", f"ton://send/{USDT_TON}?jetton={TON_MASTER}&branta_id=abc&branta_secret={SECRET}"),
+            ("legacy ton: form", f"ton:{USDT_TON}?jetton={TON_MASTER}&branta_id=abc&branta_secret={SECRET}"),
+            ("no transfer host", f"ton:transfer/{USDT_TON}?jetton={TON_MASTER}&branta_id=abc&branta_secret={SECRET}"),
+            ("recipient as host", f"ton://{USDT_TON}?jetton={TON_MASTER}&branta_id=abc&branta_secret={SECRET}"),
+            ("no branta params", f"ton://transfer/{USDT_TON}?jetton={TON_MASTER}&amount=1"),
+        ],
+    )
+    async def test_incomplete_forms_are_unknown_without_get(self, name, uri):
+        client = FakeClient()
+        result = await service(client).verify(uri)
+        assert result.status == VerifyStatus.Unknown, name
+        assert client.gets == []
+
+    async def test_bare_ton_address_is_unknown_without_get(self):
+        client = FakeClient()
+        result = await service(client).verify(USDT_TON)
+        assert result.status == VerifyStatus.Unknown
+        assert client.gets == []
+
+
 class TestRemovedChainSchemes:
     @pytest.mark.parametrize(
         "scheme,address",
@@ -1232,8 +1342,7 @@ class TestRemovedChainSchemes:
         assert client.gets == []
 
 
-# TON can be posted but no URI verifies it.
-POST_ONLY_RAILS = [
+TON_RAILS = [
     (USDT_TON, DestinationType.UsdtTon),
 ]
 TRON_RAILS = [
@@ -1248,7 +1357,7 @@ SOLANA_RAILS = [
 class TestStablecoinAddPayment:
     @pytest.mark.parametrize(
         "address,destination_type",
-        [(RAIL_DEPOSITS[rail.type], rail.type) for rail in EVM_TOKEN_RAILS] + POST_ONLY_RAILS + SOLANA_RAILS + TRON_RAILS,
+        [(RAIL_DEPOSITS[rail.type], rail.type) for rail in EVM_TOKEN_RAILS] + TON_RAILS + SOLANA_RAILS + TRON_RAILS,
         ids=lambda value: value.value if isinstance(value, DestinationType) else None,
     )
     async def test_add_payment_encrypts_secret_key_rail(self, address, destination_type):

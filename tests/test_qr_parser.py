@@ -1,6 +1,6 @@
 import pytest
 
-from branta.enums import EVM_TOKEN_RAILS, SOLANA_TOKEN_RAILS, TRON_TOKEN_RAILS, DestinationType
+from branta.enums import EVM_TOKEN_RAILS, SOLANA_TOKEN_RAILS, TON_TOKEN_RAILS, TRON_TOKEN_RAILS, DestinationType
 from branta.parser import QRParser
 
 
@@ -532,6 +532,82 @@ class TestQRParserTron:
             f"tron:{TRON_RECIPIENT}/?token={TRON_CONTRACT}&branta_id=abc&branta_secret=1234",
             # The "?" is inside the fragment, so there is no query.
             f"tron:{TRON_RECIPIENT}#x?token={TRON_CONTRACT}&branta_id=abc&branta_secret=1234",
+        ],
+    )
+    def test_incomplete_forms_do_not_bind(self, uri):
+        parser = QRParser(uri)
+        assert parser.expected_secret_key_types == []
+        assert parser.on_chain_encryption_text is None
+        assert parser.destination_type is None
+        assert parser.destinations[0].secret_key is False
+
+
+TON_RECIPIENT = "UQDYzZmfsrGzhObKJUw4gzdeIxEai3jAFbiGKGwxvxHinf4K"
+TON_MASTER = TON_TOKEN_RAILS[0].master
+TON_BRANTA = "branta_id=abc&branta_secret=1234"
+
+
+class TestQRParserTon:
+    @pytest.mark.parametrize("rail", TON_TOKEN_RAILS, ids=lambda rail: rail.type.value)
+    def test_every_rail_binds_recipient_and_one_type(self, rail):
+        parser = QRParser(
+            f"ton://transfer/{TON_RECIPIENT}?jetton={rail.master}&amount=5000&text=hello"
+            "&branta_id=abc%2Bdef%3D&branta_secret=sec"
+        )
+        assert parser.destination == TON_RECIPIENT
+        assert parser.destination_type == rail.type
+        assert len(parser.destinations) == 1
+        assert parser.destinations[0].secret_key is True
+        assert parser.expected_secret_key_types == [rail.type]
+        assert parser.on_chain_encryption_text == "abc+def="
+        assert parser.on_chain_encryption_secret == "sec"
+
+    def test_keeps_recipient_case_first_repeated_key_wins_and_fragment_is_not_read(self):
+        parser = QRParser(
+            f"TON://transfer/{TON_RECIPIENT}?JETTON={TON_MASTER}&jetton={TON_RECIPIENT}"
+            f"&branta_id=id&branta_secret=sec#jetton={TON_RECIPIENT}"
+        )
+        assert parser.destination == TON_RECIPIENT
+        assert parser.destination_type == TON_TOKEN_RAILS[0].type
+
+    def test_ignores_text_bin_and_exp(self):
+        parser = QRParser(
+            f"ton://transfer/{TON_RECIPIENT}?jetton={TON_MASTER}&amount=1&text=x&bin=te6cc&exp=1900000000"
+            "&branta_id=id&branta_secret=sec"
+        )
+        assert parser.destination == TON_RECIPIENT
+        assert parser.destination_type == TON_TOKEN_RAILS[0].type
+
+    @pytest.mark.parametrize(
+        "uri",
+        [
+            # No jetton: native Toncoin.
+            f"ton://transfer/{TON_RECIPIENT}?amount=5000&{TON_BRANTA}",
+            # The master is not a listed jetton.
+            f"ton://transfer/{TON_RECIPIENT}?jetton={TON_RECIPIENT}&{TON_BRANTA}",
+            # Masters are case-sensitive.
+            f"ton://transfer/{TON_RECIPIENT}?jetton={TON_MASTER.lower()}&{TON_BRANTA}",
+            # Recipient is 47 or 49 characters, empty, or the raw form.
+            f"ton://transfer/{TON_RECIPIENT[1:]}?jetton={TON_MASTER}&{TON_BRANTA}",
+            f"ton://transfer/{TON_RECIPIENT}A?jetton={TON_MASTER}&{TON_BRANTA}",
+            f"ton://transfer/0:83dfd552e63729b472fcbcc8c45ebcc6691702558b68ec7527e1ba403a0f31a8?jetton={TON_MASTER}&{TON_BRANTA}",
+            f"ton://transfer/?jetton={TON_MASTER}&{TON_BRANTA}",
+            # A trailing slash, a double slash, or percent-encoding is not the documented shape.
+            f"ton://transfer/{TON_RECIPIENT}/?jetton={TON_MASTER}&{TON_BRANTA}",
+            f"ton://transfer//{TON_RECIPIENT}?jetton={TON_MASTER}&{TON_BRANTA}",
+            f"ton://transfer/%55{TON_RECIPIENT[1:]}?jetton={TON_MASTER}&{TON_BRANTA}",
+            # The host is exactly `transfer`.
+            f"ton://send/{TON_RECIPIENT}?jetton={TON_MASTER}&{TON_BRANTA}",
+            f"ton://Transfer/{TON_RECIPIENT}?jetton={TON_MASTER}&{TON_BRANTA}",
+            f"ton://user@transfer/{TON_RECIPIENT}?jetton={TON_MASTER}&{TON_BRANTA}",
+            f"ton://transfer:80/{TON_RECIPIENT}?jetton={TON_MASTER}&{TON_BRANTA}",
+            # The legacy and host-less shapes.
+            f"ton:{TON_RECIPIENT}?jetton={TON_MASTER}&{TON_BRANTA}",
+            f"ton:transfer/{TON_RECIPIENT}?jetton={TON_MASTER}&{TON_BRANTA}",
+            f"ton://{TON_RECIPIENT}?jetton={TON_MASTER}&{TON_BRANTA}",
+            f"ton:/transfer/{TON_RECIPIENT}?jetton={TON_MASTER}&{TON_BRANTA}",
+            # The "?" is inside the fragment, so there is no query.
+            f"ton://transfer/{TON_RECIPIENT}#x?jetton={TON_MASTER}&{TON_BRANTA}",
         ],
     )
     def test_incomplete_forms_do_not_bind(self, uri):

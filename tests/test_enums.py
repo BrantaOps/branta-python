@@ -1,13 +1,16 @@
 from branta.enums import (
     EVM_TOKEN_RAILS,
     SOLANA_TOKEN_RAILS,
+    TON_TOKEN_RAILS,
     TRON_TOKEN_RAILS,
     DestinationType,
     evm_token_type,
     is_secret_key_address_type,
     is_solana_type,
+    is_ton_type,
     is_tron_type,
     solana_token_type,
+    ton_token_type,
     tron_token_type,
 )
 
@@ -69,11 +72,10 @@ def test_evm_token_type_misses_on_wrong_chain_or_unknown_contract():
     assert evm_token_type(42170, "0xaf88d065e77c8cC2239327C5EDb3A432268e5831") is None
 
 
-def test_is_secret_key_address_type_covers_bitcoin_evm_rails_and_post_only_types():
+def test_is_secret_key_address_type_covers_bitcoin_and_every_address_rail():
     assert is_secret_key_address_type(DestinationType.BitcoinAddress)
     for rail in EVM_TOKEN_RAILS:
         assert is_secret_key_address_type(rail.type)
-    # TON still encrypts on add_payment. It has no verify URI.
     for destination_type in (
         DestinationType.UsdtTron,
         DestinationType.UsdtTon,
@@ -122,3 +124,23 @@ def test_is_tron_type_covers_only_usdt_tron():
     assert not is_tron_type(DestinationType.UsdtTon)
     assert not is_tron_type(DestinationType.UsdtSolana)
     assert not is_tron_type(DestinationType.BitcoinAddress)
+
+
+def test_ton_token_type_selects_by_jetton_master():
+    assert [(rail.master, rail.type) for rail in TON_TOKEN_RAILS] == [
+        ("EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs", DestinationType.UsdtTon)
+    ]
+    assert ton_token_type("EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs") == DestinationType.UsdtTon
+
+
+def test_ton_token_type_is_case_sensitive_and_misses_unlisted_masters():
+    assert ton_token_type("EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs".lower()) is None
+    assert ton_token_type("EQDtFpEwcFAEcRe5mLVh2N6C0y-_tur3BYOM93pEZPw390by") is None
+    assert ton_token_type("") is None
+
+
+def test_is_ton_type_covers_only_usdt_ton():
+    assert is_ton_type(DestinationType.UsdtTon)
+    assert not is_ton_type(DestinationType.UsdtTron)
+    assert not is_ton_type(DestinationType.UsdtSolana)
+    assert not is_ton_type(DestinationType.BitcoinAddress)
