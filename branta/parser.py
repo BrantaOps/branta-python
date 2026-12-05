@@ -16,6 +16,8 @@ _SOLANA_ADDRESS = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
 _TRON_ADDRESS = re.compile(r"T[1-9A-HJ-NP-Za-km-z]{33}")
 _TON_ADDRESS = re.compile(r"[A-Za-z0-9_-]{48}")
 _TON_TRANSFER_PREFIX = "//transfer/"
+# Native ETH path: a lowercase 0x, 40 hex digits in any case, and exactly @1. 0X is not bound.
+_NATIVE_ETH_PATH = re.compile(r"(0x[0-9a-fA-F]{40})@1")
 
 
 @dataclass
@@ -157,6 +159,57 @@ def _parse_erc681(text: str) -> Optional[Tuple[DestinationType, str]]:
     return destination_type, address
 
 
+def _split_raw(text: str) -> Tuple[str, str]:
+    """The raw text split once, the same way in every Branta SDK: after the first ":", cut at the first
+    "#", then split at the first "?". Nothing is decoded or normalised, so the shape checks do not depend
+    on a URL library. Returns (path, query)."""
+    after_scheme = text[text.index(":") + 1 :]
+    hash_idx = after_scheme.find("#")
+    before_fragment = after_scheme if hash_idx == -1 else after_scheme[:hash_idx]
+    question = before_fragment.find("?")
+    if question == -1:
+        return before_fragment, ""
+    return before_fragment[:question], before_fragment[question + 1 :]
+
+
+def _has_query_key(query: str, key: str) -> bool:
+    """True when a raw query has `key`, in any letter case, with any value, even empty or malformed."""
+    for part in query.split("&"):
+        raw_key = part.split("=", 1)[0]
+        try:
+            decoded = unquote(raw_key, errors="strict")
+        except ValueError:
+            # A key that does not decode is compared as written.
+            decoded = raw_key
+        if decoded.lower() == key:
+            return True
+    return False
+
+
+def _parse_native_eth(path: str, query: str) -> Optional[Tuple[DestinationType, str]]:
+    """Native ETH, `ethereum:<recipient>@1`. The chain id is part of the type, and there is no contract or
+    function. The shape is checked on the raw text, not on URL parts: the path must be exactly
+    `<0x address>@1`, so a function (`/transfer`), a leading slash, `;` parameters, an ENS name, a
+    percent-encoded character, and any other chain are not bound. An `address` query key is not bound
+    either. The recipient is the path, and a wallet might read that key as the recipient."""
+    match = _NATIVE_ETH_PATH.fullmatch(path)
+    if match is None:
+        return None
+    if _has_query_key(query, "address"):
+        return None
+    return DestinationType.EthEthereum, match.group(1)
+
+
+def _parse_ethereum(text: str) -> Optional[Tuple[DestinationType, str]]:
+    """`ethereum:` is either a native transfer or an ERC-681 token transfer. The two are told apart by the
+    raw path: a path of exactly `<0x address>@1` is native and is decided there, native or not bound, and
+    never reaches the token parser."""
+    path, query = _split_raw(text)
+    if _NATIVE_ETH_PATH.fullmatch(path) is not None:
+        return _parse_native_eth(path, query)
+    return _parse_erc681(text)
+
+
 def _parse_solana_pay(text: str) -> Optional[Tuple[DestinationType, str]]:
     """Solana Pay transfer. The `spl-token` mint selects one destination type.
     The path is the recipient and nothing else: `solana:/<addr>` is not the documented shape."""
@@ -202,14 +255,10 @@ def _parse_ton(text: str) -> Optional[Tuple[DestinationType, str]]:
     Toncoin transfer. `transfer` is the host and must be lowercase, and the recipient is the whole path:
     a 48-character base64url address, matched as the exact string. The shape is checked on the raw text
     because URL libraries differ on the host of a non-special scheme."""
-    rest = text[text.index(":") + 1 :]
-    if not rest.startswith(_TON_TRANSFER_PREFIX):
+    path, _ = _split_raw(text)
+    if not path.startswith(_TON_TRANSFER_PREFIX):
         return None
-    rest = rest[len(_TON_TRANSFER_PREFIX) :]
-    for delimiter in ("?", "#"):
-        cut = rest.find(delimiter)
-        if cut != -1:
-            rest = rest[:cut]
+    rest = path[len(_TON_TRANSFER_PREFIX) :]
     if _TON_ADDRESS.fullmatch(rest) is None:
         return None
     master = _parse_query_string(_query_from_text(text)).get("jetton")
@@ -224,12 +273,12 @@ def _parse_ton(text: str) -> Optional[Tuple[DestinationType, str]]:
 class QRParser:
     def __init__(self, qr_text: str) -> None:
         self.destinations: list[QrDestination] = []
-        # branta_id / branta_secret from a bitcoin:, ERC-681 ethereum:, Solana Pay solana:, tron:, or ton://transfer URI (legacy "on_chain" names).
+        # branta_id / branta_secret from a bitcoin:, native ETH or ERC-681 ethereum:, Solana Pay solana:, tron:, or ton://transfer URI (legacy "on_chain" names).
         self.on_chain_encryption_text: Optional[str] = None
         self.on_chain_encryption_secret: Optional[str] = None
         self.has_unverifiable_instruction = False
         # Destination types this scan may decrypt.
-        # ERC-681 sets one type from the chain id and token contract. Solana Pay sets one type from
+        # Native ETH sets eth_ethereum. ERC-681 sets one type from the chain id and token contract. Solana Pay sets one type from
         # the spl-token mint. tron: sets one type from the token contract. ton://transfer sets one type from
         # the jetton master. Bitcoin sets bitcoin_address.
         # Empty when the QR has no secret-key instruction.
@@ -244,7 +293,7 @@ class QRParser:
         scheme = uri.scheme.lower()
         if scheme in ("ethereum", "solana", "tron", "ton"):
             if scheme == "ethereum":
-                transfer = _parse_erc681(text)
+                transfer = _parse_ethereum(text)
             elif scheme == "solana":
                 transfer = _parse_solana_pay(text)
             elif scheme == "tron":

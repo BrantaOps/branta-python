@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 import pytest
 
 from branta.enums import EVM_TOKEN_RAILS, SOLANA_TOKEN_RAILS, TON_TOKEN_RAILS, TRON_TOKEN_RAILS, DestinationType
@@ -655,6 +658,57 @@ class TestQRParserTon:
         assert parser.on_chain_encryption_text == "abc"
         assert parser.on_chain_encryption_secret == "1234"
         assert parser.destinations[0].secret_key is True
+
+
+# Shared by every Branta SDK. Each SDK keeps a copy and must agree on every vector.
+NATIVE_ETH_VECTORS = json.loads((Path(__file__).parent / "fixtures" / "native-eth-uris.json").read_text("utf-8"))[
+    "vectors"
+]
+
+
+class TestQRParserNativeEth:
+    @pytest.mark.parametrize(
+        "vector", [v for v in NATIVE_ETH_VECTORS if v["bound"]], ids=lambda v: f"bound_{v['name']}"
+    )
+    def test_bound_vectors(self, vector):
+        parser = QRParser(vector["uri"])
+        assert len(parser.destinations) == 1
+        assert parser.destinations[0].value == vector["address"]
+        assert parser.destinations[0].type == DestinationType.EthEthereum
+        assert parser.destinations[0].secret_key is True
+        assert parser.expected_secret_key_types == [DestinationType.EthEthereum]
+        assert parser.on_chain_encryption_text == vector["id"]
+        assert parser.on_chain_encryption_secret == vector["secret"]
+
+    @pytest.mark.parametrize(
+        "vector", [v for v in NATIVE_ETH_VECTORS if not v["bound"]], ids=lambda v: f"not_bound_{v['name']}"
+    )
+    def test_not_bound_vectors(self, vector):
+        parser = QRParser(vector["uri"])
+        assert parser.expected_secret_key_types == []
+        assert parser.on_chain_encryption_text is None
+        assert parser.on_chain_encryption_secret is None
+        assert parser.has_branta_params() is False
+        assert all(destination.secret_key is False for destination in parser.destinations)
+
+    def test_token_transfer_is_unchanged(self):
+        rail = EVM_TOKEN_RAILS[0]
+        recipient = "0x278297528c32eCa01295B0d2135984d3442ec963"
+        parser = QRParser(
+            f"ethereum:{rail.contract}@{rail.chain_id}/transfer?address={recipient}&uint256=1"
+            "&branta_id=abc&branta_secret=sec"
+        )
+        assert [(d.value, d.type, d.secret_key) for d in parser.destinations] == [(recipient, rail.type, True)]
+        assert parser.expected_secret_key_types == [rail.type]
+
+    @pytest.mark.parametrize("rail", EVM_TOKEN_RAILS, ids=lambda rail: rail.type.value)
+    def test_a_token_uri_never_binds_the_native_rail(self, rail):
+        parser = QRParser(
+            f"ethereum:{rail.contract}@{rail.chain_id}/transfer?address=0x278297528c32eCa01295B0d2135984d3442ec963"
+            "&branta_id=abc&branta_secret=sec"
+        )
+        assert DestinationType.EthEthereum not in parser.expected_secret_key_types
+        assert all(destination.type != DestinationType.EthEthereum for destination in parser.destinations)
 
 
 class TestQRParserRemovedChainSchemes:

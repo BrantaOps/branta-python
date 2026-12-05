@@ -35,6 +35,7 @@ class DestinationType(str, Enum):
     UsdcBase = "usdc_base"
     UsdtArbitrum = "usdt_arbitrum"
     UsdcArbitrum = "usdc_arbitrum"
+    EthEthereum = "eth_ethereum"
 
 
 @dataclass(frozen=True)
@@ -149,6 +150,8 @@ def is_ton_type(destination_type: DestinationType) -> bool:
 _UUID_SECRET_DESTINATION_TYPES = frozenset(
     {
         DestinationType.BitcoinAddress,
+        # Native ETH on mainnet. There is no token contract, so the chain id alone selects the type.
+        DestinationType.EthEthereum,
         *(rail.type for rail in EVM_TOKEN_RAILS),
         *(rail.type for rail in TRON_TOKEN_RAILS),
         *(rail.type for rail in TON_TOKEN_RAILS),
