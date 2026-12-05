@@ -37,6 +37,7 @@ def test_stablecoin_destination_type_wire_format():
     assert DestinationType.UsdcBase.value == "usdc_base"
     assert DestinationType.UsdtArbitrum.value == "usdt_arbitrum"
     assert DestinationType.UsdcArbitrum.value == "usdc_arbitrum"
+    assert DestinationType.EthEthereum.value == "eth_ethereum"
     # usdc_ton deferred until a platform names a concrete TON USDC jetton.
     assert "usdc_ton" not in {member.value for member in DestinationType}
 
@@ -81,6 +82,7 @@ def test_is_secret_key_address_type_covers_bitcoin_and_every_address_rail():
         DestinationType.UsdtTon,
         DestinationType.UsdtSolana,
         DestinationType.UsdcSolana,
+        DestinationType.EthEthereum,
     ):
         assert is_secret_key_address_type(destination_type)
     for destination_type in (DestinationType.Bolt11, DestinationType.ArkAddress, DestinationType.SilentPayment):
@@ -144,3 +146,13 @@ def test_is_ton_type_covers_only_usdt_ton():
     assert not is_ton_type(DestinationType.UsdtTron)
     assert not is_ton_type(DestinationType.UsdtSolana)
     assert not is_ton_type(DestinationType.BitcoinAddress)
+
+
+def test_eth_ethereum_is_native_and_not_a_token_rail():
+    assert DestinationType.EthEthereum.value == "eth_ethereum"
+    assert is_secret_key_address_type(DestinationType.EthEthereum)
+    for rail in EVM_TOKEN_RAILS:
+        assert rail.type != DestinationType.EthEthereum
+    assert not is_solana_type(DestinationType.EthEthereum)
+    assert not is_tron_type(DestinationType.EthEthereum)
+    assert not is_ton_type(DestinationType.EthEthereum)

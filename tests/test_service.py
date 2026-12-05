@@ -18,6 +18,7 @@ from branta.exceptions import BrantaPaymentException, IncompleteError
 from branta.extensions import to_normalized_hash
 from branta.models import Destination, Payment, Platform
 from branta.options import BrantaApiOptions
+from branta.serialization import payment_to_api
 from branta.encryption import AesEncryption
 from branta.service import BrantaService
 
@@ -1317,6 +1318,128 @@ class TestTonVerify:
         assert client.gets == []
 
 
+ETH_ADDRESS = "0x71C7656EC7ab88b098defB751B7401B5f6d8976F"
+ETH_SWAPPED = "0x2546BcD3c84621e976D8185a91A922aE77ECEc30"
+
+
+def eth_uri(
+    recipient: str,
+    encrypted: str,
+    secret: str = SECRET,
+    extra: str = "",
+    chain: str = "@1",
+) -> str:
+    """Native ETH URI. `chain` is the raw text after the recipient, so "" leaves out the chain id."""
+    return (
+        f"ethereum:{recipient}{chain}?{extra}"
+        f"branta_id={quote(encrypted, safe='')}&branta_secret={quote(secret, safe='')}"
+    )
+
+
+class TestNativeEthVerify:
+    async def test_match_binds_the_recipient_and_sends_the_ciphertext_id_only(self):
+        dest = await encrypted_secret_key_rail(ETH_ADDRESS, DestinationType.EthEthereum, destination_id="zk-eth")
+        client = FakeClient()
+        client.payments = [Payment(destinations=[dest])]
+        ciphertext = dest.value
+        result = await service(client).verify(eth_uri(ETH_ADDRESS, ciphertext, extra="value=1000000000000000000&"))
+
+        assert result.status == VerifyStatus.Match
+        assert result.matched_destinations is not None
+        assert len(result.matched_destinations) == 1
+        assert result.matched_destinations[0].type == DestinationType.EthEthereum
+        assert result.matched_destinations[0].value == ETH_ADDRESS
+        assert result.matched_destinations[0].is_encrypted is False
+        # The lookup carries the ciphertext id only. The address and the secret never reach the client.
+        assert client.gets == [ciphertext]
+        sent = json.dumps(client.gets).lower()
+        assert ETH_ADDRESS.lower() not in sent
+        assert SECRET.lower() not in sent
+
+    @pytest.mark.parametrize(
+        "extra", ["", "value=999999&", "gas=21000&", "gasLimit=1&", "gasPrice=1&", "uint256=1&"]
+    )
+    async def test_amount_and_gas_are_not_bound(self, extra):
+        dest = await encrypted_secret_key_rail(ETH_ADDRESS, DestinationType.EthEthereum)
+        client = FakeClient()
+        client.payments = [Payment(destinations=[dest])]
+        result = await service(client).verify(eth_uri(ETH_ADDRESS, dest.value, extra=extra))
+        assert result.status == VerifyStatus.Match
+
+    async def test_recipient_differing_only_by_case_is_a_match(self):
+        for recipient in (ETH_ADDRESS.lower(), "0x" + ETH_ADDRESS[2:].upper()):
+            dest = await encrypted_secret_key_rail(ETH_ADDRESS, DestinationType.EthEthereum)
+            client = FakeClient()
+            client.payments = [Payment(destinations=[dest])]
+            result = await service(client).verify(eth_uri(recipient, dest.value))
+            assert result.status == VerifyStatus.Match, recipient
+
+    async def test_swapped_recipient_is_tampered(self):
+        dest = await encrypted_secret_key_rail(ETH_ADDRESS, DestinationType.EthEthereum)
+        client = FakeClient()
+        client.payments = [Payment(destinations=[dest])]
+        result = await service(client).verify(eth_uri(ETH_SWAPPED, dest.value))
+        assert result.status == VerifyStatus.Tampered
+        assert result.payments is None
+        assert "#k-" not in result.verify_url
+
+    async def test_scheme_and_keys_are_case_insensitive(self):
+        dest = await encrypted_secret_key_rail(ETH_ADDRESS, DestinationType.EthEthereum)
+        client = FakeClient()
+        client.payments = [Payment(destinations=[dest])]
+        uri = (
+            f"ETHEREUM:{ETH_ADDRESS}@1?VALUE=1&Branta_Id={quote(dest.value, safe='')}&BRANTA_SECRET={SECRET}"
+        )
+        assert (await service(client).verify(uri)).status == VerifyStatus.Match
+
+    async def test_decrypts_only_the_native_rail(self):
+        native = await encrypted_secret_key_rail(ETH_ADDRESS, DestinationType.EthEthereum, destination_id="zk-eth")
+        token = await encrypted_secret_key_rail(
+            RAIL_DEPOSITS[DestinationType.UsdtEthereum], DestinationType.UsdtEthereum, destination_id="zk-usdt"
+        )
+        client = FakeClient()
+        client.payments = [Payment(destinations=[native, token])]
+        result = await service(client).verify(eth_uri(ETH_ADDRESS, native.value))
+
+        assert result.status == VerifyStatus.Match
+        assert [d.type for d in result.matched_destinations] == [DestinationType.EthEthereum]
+        assert token.is_encrypted is True
+        assert token.value != RAIL_DEPOSITS[DestinationType.UsdtEthereum]
+
+    async def test_when_only_another_rail_is_posted_it_is_unknown(self):
+        token = await encrypted_secret_key_rail(ETH_ADDRESS, DestinationType.UsdtEthereum)
+        client = FakeClient()
+        client.payments = [Payment(destinations=[token])]
+        result = await service(client).verify(eth_uri(ETH_ADDRESS, token.value))
+        assert result.status == VerifyStatus.Unknown
+        assert token.is_encrypted is True
+
+    @pytest.mark.parametrize(
+        "name,uri",
+        [
+            ("no chain id", eth_uri(ETH_ADDRESS, "abc", chain="")),
+            ("another chain", eth_uri(ETH_ADDRESS, "abc", chain="@137")),
+            ("zero-padded chain id", eth_uri(ETH_ADDRESS, "abc", chain="@01")),
+            ("a function", eth_uri(ETH_ADDRESS, "abc", chain="@1/transfer")),
+            ("an address parameter", eth_uri(ETH_ADDRESS, "abc", extra=f"address={ETH_SWAPPED}&")),
+            ("an ENS name", eth_uri("vitalik.eth", "abc")),
+            ("a pay- prefix", eth_uri(f"pay-{ETH_ADDRESS}", "abc")),
+            ("no branta params", f"ethereum:{ETH_ADDRESS}@1?value=1"),
+        ],
+    )
+    async def test_unverifiable_forms_are_unknown_without_get(self, name, uri):
+        client = FakeClient()
+        result = await service(client).verify(uri)
+        assert result.status == VerifyStatus.Unknown, name
+        assert client.gets == []
+
+    async def test_bare_eth_address_is_unknown_without_get(self):
+        client = FakeClient()
+        result = await service(client).verify(ETH_ADDRESS)
+        assert result.status == VerifyStatus.Unknown
+        assert client.gets == []
+
+
 class TestRemovedChainSchemes:
     @pytest.mark.parametrize(
         "scheme,address",
@@ -1348,6 +1471,9 @@ TON_RAILS = [
 TRON_RAILS = [
     (USDT_TRON, DestinationType.UsdtTron),
 ]
+ETH_RAILS = [
+    (ETH_ADDRESS, DestinationType.EthEthereum),
+]
 SOLANA_RAILS = [
     (SOLANA_USDT_RECIPIENT, DestinationType.UsdtSolana),
     (SOLANA_USDC_RECIPIENT, DestinationType.UsdcSolana),
@@ -1357,7 +1483,11 @@ SOLANA_RAILS = [
 class TestStablecoinAddPayment:
     @pytest.mark.parametrize(
         "address,destination_type",
-        [(RAIL_DEPOSITS[rail.type], rail.type) for rail in EVM_TOKEN_RAILS] + TON_RAILS + SOLANA_RAILS + TRON_RAILS,
+        [(RAIL_DEPOSITS[rail.type], rail.type) for rail in EVM_TOKEN_RAILS]
+        + TON_RAILS
+        + SOLANA_RAILS
+        + TRON_RAILS
+        + ETH_RAILS,
         ids=lambda value: value.value if isinstance(value, DestinationType) else None,
     )
     async def test_add_payment_encrypts_secret_key_rail(self, address, destination_type):
@@ -1371,3 +1501,5 @@ class TestStablecoinAddPayment:
         assert posted.value != address
         assert await AesEncryption.decrypt(posted.value, "rail-secret") == address
         assert result.secret == "rail-secret"
+        # The request body carries the ciphertext and never the address, in any letter case.
+        assert address.lower() not in json.dumps(payment_to_api(client.posts[0])).lower()

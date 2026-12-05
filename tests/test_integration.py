@@ -287,6 +287,30 @@ STAGING_TON_WITHOUT_JETTON = (
 )
 STAGING_BARE_TON = "EQDtFpEwcFAEcRe5mLVh2N6C0y-_tur3BYOM93pEZPw390by"
 
+# Staging native ETH examples from the docs. They expire 2027-12-04 and need regenerating then.
+STAGING_ETH_MATCH = (
+    "ethereum:0x278297528c32eCa01295B0d2135984d3442ec963@1?value=10000000000000000&branta_id=5S1FWw40XxU%2FX05"
+    "OI53OqGfKyOMJnLg6qqMqfCB8M8Bc1a%2B6FXhuKSeEcwr5S5w9LSGhoQqD%2FQN7NGNIeUYi%2FGU0HfpH7w%3D%3D&branta_secret"
+    "=fd040b80-ffee-4407-ac47-2265b230e5cc"
+)
+STAGING_ETH_TAMPERED = (
+    "ethereum:0x2222222222222222222222222222222222222222@1?value=10000000000000000&branta_id=5S1FWw40XxU%2FX05"
+    "OI53OqGfKyOMJnLg6qqMqfCB8M8Bc1a%2B6FXhuKSeEcwr5S5w9LSGhoQqD%2FQN7NGNIeUYi%2FGU0HfpH7w%3D%3D&branta_secret"
+    "=fd040b80-ffee-4407-ac47-2265b230e5cc"
+)
+STAGING_ETH_WITHOUT_BRANTA = "ethereum:0x278297528c32eCa01295B0d2135984d3442ec963@1?value=10000000000000000"
+STAGING_ETH_WITHOUT_CHAIN_ID = (
+    "ethereum:0x278297528c32eCa01295B0d2135984d3442ec963?value=10000000000000000&branta_id=5S1FWw40XxU%2FX05OI"
+    "53OqGfKyOMJnLg6qqMqfCB8M8Bc1a%2B6FXhuKSeEcwr5S5w9LSGhoQqD%2FQN7NGNIeUYi%2FGU0HfpH7w%3D%3D&branta_secret="
+    "fd040b80-ffee-4407-ac47-2265b230e5cc"
+)
+STAGING_ETH_WITH_ADDRESS_PARAM = (
+    "ethereum:0x278297528c32eCa01295B0d2135984d3442ec963@1?address=0x2222222222222222222222222222222222222222&"
+    "value=10000000000000000&branta_id=5S1FWw40XxU%2FX05OI53OqGfKyOMJnLg6qqMqfCB8M8Bc1a%2B6FXhuKSeEcwr5S5w9LS"
+    "GhoQqD%2FQN7NGNIeUYi%2FGU0HfpH7w%3D%3D&branta_secret=fd040b80-ffee-4407-ac47-2265b230e5cc"
+)
+STAGING_BARE_ETH = "0x278297528c32eCa01295B0d2135984d3442ec963"
+
 
 @pytest.mark.timeout(TIMEOUT)
 class TestStaging:
@@ -454,6 +478,33 @@ class TestStaging:
         ids=["ton-without-branta", "ton-without-jetton", "bare-ton-address"],
     )
     async def test_ton_without_a_verifiable_form_is_unknown(self, uri):
+        result = await self.service.verify(uri)
+        assert result.status == VerifyStatus.Unknown
+        assert result.payments is None
+
+    async def test_native_eth_matches_and_binds_only_eth_ethereum(self):
+        result = await self.service.verify(STAGING_ETH_MATCH)
+        assert result.status == VerifyStatus.Match
+        assert result.payments
+        assert [d.type.value for d in result.matched_destinations] == ["eth_ethereum"]
+
+    async def test_native_eth_swapped_recipient_is_tampered(self):
+        result = await self.service.verify(STAGING_ETH_TAMPERED)
+        assert result.status == VerifyStatus.Tampered
+        assert result.payments is None
+        assert "#k-" not in result.verify_url
+
+    @pytest.mark.parametrize(
+        "uri",
+        [
+            STAGING_BARE_ETH,
+            STAGING_ETH_WITHOUT_BRANTA,
+            STAGING_ETH_WITHOUT_CHAIN_ID,
+            STAGING_ETH_WITH_ADDRESS_PARAM,
+        ],
+        ids=["bare-eth-address", "native-eth-without-branta", "native-eth-without-chain-id", "native-eth-with-address-param"],
+    )
+    async def test_native_eth_without_a_verifiable_form_is_unknown(self, uri):
         result = await self.service.verify(uri)
         assert result.status == VerifyStatus.Unknown
         assert result.payments is None

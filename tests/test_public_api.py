@@ -17,6 +17,7 @@ def test_destination_type_includes_multi_rail_stables():
     assert DestinationType.UsdtEthereum.value == "usdt_ethereum"
     assert DestinationType.UsdcSolana.value == "usdc_solana"
     assert DestinationType.UsdtTon.value == "usdt_ton"
+    assert DestinationType.EthEthereum.value == "eth_ethereum"
     assert DestinationType.UsdcBase.value == "usdc_base"
     assert DestinationType.UsdtArbitrum.value == "usdt_arbitrum"
     assert "usdc_ton" not in {member.value for member in DestinationType}

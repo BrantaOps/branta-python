@@ -79,7 +79,14 @@ def is_ton(destination_type: DestinationType) -> bool:
     return any(rail.type == destination_type for rail in TON_TOKEN_RAILS)
 
 
+def native_eth_uri(recipient: str, encrypted: str, secret: str) -> str:
+    query = urlencode({"value": "1000000000000000000", "branta_id": encrypted, "branta_secret": secret})
+    return f"ethereum:{recipient}@1?{query}"
+
+
 def transfer_uri(destination_type: DestinationType, recipient: str, encrypted: str, secret: str) -> str:
+    if destination_type == DestinationType.EthEthereum:
+        return native_eth_uri(recipient, encrypted, secret)
     if is_solana(destination_type):
         return solana_uri(destination_type, recipient, encrypted, secret)
     if is_tron(destination_type):
@@ -96,6 +103,8 @@ def transfer_uri(destination_type: DestinationType, recipient: str, encrypted: s
 def uri_without_branta(destination_type: DestinationType, recipient: str) -> str:
     if destination_type == DestinationType.BitcoinAddress:
         return f"bitcoin:{recipient}"
+    if destination_type == DestinationType.EthEthereum:
+        return f"ethereum:{recipient}@1?value=1000000000000000000"
     if is_solana(destination_type):
         mint = next(rail.mint for rail in SOLANA_TOKEN_RAILS if rail.type == destination_type)
         return f"solana:{recipient}?spl-token={mint}&amount=1"
@@ -205,6 +214,12 @@ SECRET_KEY_RAILS = [
         "address": "EQDtFpEwcFAEcRe5mLVh2N6C0y-_tur3BYOM93pEZPw390by",
         "swapped": "UQDYzZmfsrGzhObKJUw4gzdeIxEai3jAFbiGKGwxvxHinf4K",
         "case_fold": False,
+    },
+    {
+        "type": DestinationType.EthEthereum,
+        "address": "0x278297528c32eCa01295B0d2135984d3442ec963",
+        "swapped": "0xAb5801a7D398351b8bE11C439e05C5B3259aeC9B",
+        "case_fold": True,
     },
 ]
 
