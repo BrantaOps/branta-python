@@ -508,3 +508,42 @@ class TestStaging:
         result = await self.service.verify(uri)
         assert result.status == VerifyStatus.Unknown
         assert result.payments is None
+
+
+# Shared-key brand examples from the docs (staging only). Both expire 2027-12-05 and need regenerating then.
+# The brand is the main card and the publishing platform comes back as parent_platform.
+STAGING_BRAND_WITH_LOGO = (
+    "bitcoin:bc1qgw3dzmhnyvcswc9r0v0z0ajtp8ulm4nuyeahwr?branta_id=DKc5dg1kCGEdiIO27S4p2aVKOKL804Kv3p6BslsE52o7cZk"
+    "JHQj0h3%2F96w11k%2BlReBoVQRdU5jAeLvlqBb7gIjxqfBS3Rw%3D%3D&branta_secret=83e36aa5-f69d-47a3-9a9a-e6297d670f6f"
+)
+STAGING_BRAND_NAME_ONLY = (
+    "bitcoin:bc1qgw3dzmhnyvcswc9r0v0z0ajtp8ulm4nuyeahwr?branta_id=koSht6T6MwZACBxEBXrBLNP7jyhQe47B6NdpJgRr%2BdjKkMA"
+    "cK7LKNcDU65Bi%2FcK26FiDQoe1CI2CVvBPeZj3GnaWMIS3%2Fg%3D%3D&branta_secret=cef631fe-6d2a-491c-8c90-811325276a7f"
+)
+
+
+@pytest.mark.timeout(TIMEOUT)
+class TestStagingBrands:
+    @pytest.fixture(autouse=True)
+    def _service(self):
+        self.service = make_service(BrantaEnvironment.Staging)
+
+    async def _only_payment(self, uri):
+        result = await self.service.verify(uri)
+        assert result.status == VerifyStatus.Match
+        assert len(result.payments) == 1
+        return result.payments[0]
+
+    async def test_brand_with_a_logo_is_the_main_card_with_branta_as_the_parent(self):
+        payment = await self._only_payment(STAGING_BRAND_WITH_LOGO)
+        assert payment.platform == "Acme Coffee"
+        assert payment.platform_logo_url.startswith("https://staging.guardrail.branta.pro/")
+        assert payment.platform_logo_light_url is None
+        assert payment.parent_platform.name == "Branta"
+
+    async def test_brand_with_a_name_only_has_no_logo_and_does_not_borrow_the_parent_logo(self):
+        payment = await self._only_payment(STAGING_BRAND_NAME_ONLY)
+        assert payment.platform == "Acme Tea"
+        assert payment.platform_logo_url is None
+        assert payment.platform_logo_light_url is None
+        assert payment.parent_platform.name == "Branta"
