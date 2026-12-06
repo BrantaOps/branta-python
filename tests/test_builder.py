@@ -204,6 +204,7 @@ class TestSerializationDestinationType:
         (DestinationType.Bolt11, "bolt11"),
         (DestinationType.ArkAddress, "ark_address"),
         (DestinationType.SilentPayment, "silent_payment"),
+        (DestinationType.SparkInvoice, "spark_invoice"),
     ])
     def test_destination_type_serializes_to_correct_string(self, dest_type, expected):
         from branta.models import Destination

@@ -6,7 +6,7 @@ from typing import Dict, List, Optional, Tuple
 from urllib.parse import unquote, urlparse
 
 from branta.enums import DestinationType, evm_token_type, solana_token_type, ton_token_type, tron_token_type
-from branta.extensions import get_derived_key_type, is_ark, is_bolt11, is_silent_payment
+from branta.extensions import get_derived_key_type, is_ark, is_bolt11, is_silent_payment, is_spark_invoice
 
 _COLON_TO_QUESTION = re.compile(r"(?<=:)[^?]*")
 _MALFORMED_ESCAPE = re.compile(r"%(?![0-9A-Fa-f]{2})")
@@ -70,6 +70,8 @@ def detect_destination_type(value: str) -> Optional[DestinationType]:
         return DestinationType.ArkAddress
     if is_silent_payment(value):
         return DestinationType.SilentPayment
+    if is_spark_invoice(value):
+        return DestinationType.SparkInvoice
     if (
         value.startswith("1")
         or value.startswith("3")

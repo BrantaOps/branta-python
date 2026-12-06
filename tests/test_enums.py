@@ -20,6 +20,7 @@ def test_destination_type_wire_format_is_exact():
     assert DestinationType.Bolt11.value == "bolt11"
     assert DestinationType.ArkAddress.value == "ark_address"
     assert DestinationType.SilentPayment.value == "silent_payment"
+    assert DestinationType.SparkInvoice.value == "spark_invoice"
     assert DestinationType.UsdtPolygon.value == "usdt_polygon"
     assert DestinationType.UsdcPolygon.value == "usdc_polygon"
 
@@ -85,7 +86,12 @@ def test_is_secret_key_address_type_covers_bitcoin_and_every_address_rail():
         DestinationType.EthEthereum,
     ):
         assert is_secret_key_address_type(destination_type)
-    for destination_type in (DestinationType.Bolt11, DestinationType.ArkAddress, DestinationType.SilentPayment):
+    for destination_type in (
+        DestinationType.Bolt11,
+        DestinationType.ArkAddress,
+        DestinationType.SilentPayment,
+        DestinationType.SparkInvoice,
+    ):
         assert not is_secret_key_address_type(destination_type)
 
 

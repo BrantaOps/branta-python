@@ -266,8 +266,13 @@ async def test_secret_key_round_trip(rail):
         (DestinationType.Bolt11, lambda: f"lnbc{_uniq()}n1ptest"),
         (DestinationType.ArkAddress, lambda: f"ark1qqroundtrip{_uniq()}"),
         (DestinationType.SilentPayment, lambda: f"sp1qqroundtrip{_uniq()}"),
+        # Long enough to be an invoice, with only Bech32 characters. b, i, o, and 1 are not in the set.
+        (
+            DestinationType.SparkInvoice,
+            lambda: "spark1" + ("q" * 100) + "".join("q" if char in "bio1" else char for char in _uniq()),
+        ),
     ],
-    ids=["bolt11", "ark_address", "silent_payment"],
+    ids=["bolt11", "ark_address", "silent_payment", "spark_invoice"],
 )
 async def test_derived_key_round_trip(destination_type, factory):
     value = factory()

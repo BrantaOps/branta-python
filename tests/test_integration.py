@@ -12,7 +12,7 @@ import os
 
 import pytest
 
-from branta.enums import BrantaEnvironment, VerifyStatus
+from branta.enums import BrantaEnvironment, DestinationType, VerifyStatus
 from tests.live_helpers import make_service
 
 pytestmark = pytest.mark.skipif(
@@ -334,6 +334,13 @@ class TestStaging:
     SILENT_PAYMENT = (
         "sp1qqgste7k9hx0qftg6qmwlkqtwuy6cycyavzmzj85c6qdfhjdpdjtdgqjuexzk6murw56suy3e0rd2cgqvycxttddwsvgxe2usfpxumr70xc9pkqwv"
     )
+    # The docs example expires 2027-12-06. A Spark address is only an identity key, so it is never looked up.
+    SPARK_INVOICE = (
+        "spark1pgssynwnuajy2r67vwxc9uur5zx5l6rnpx2k6mkk5nzdmxx35fve2u5gzf2ssqgjzqq6yjrrzlq8q54wj53nhqakktjz5r2ev4kxcmmhypmk7"
+        "unvvssr5psgelzd9kqxrg5q5gpjqmynkf9y6x82r8g2ngsnyp9093l8ffk3d36ntnzax0k2ftg7egfqgqta0pqp5sqvrjekqrz3wket4dtskkx6dh6"
+        "cqea7zmqhnej0yfn9ja0ak3cnh4cct87xns376p3ecu86tulkzd2yp5d25mmwvvzk44m790nrkfvpvwrd8jv"
+    )
+    SPARK_ADDRESS = "spark1pgssyuuuhnrrdjswal5c3s3rafw9w3y5dd4cjy3duxlf7hjzkp0rqx6dj6mrhu"
     BRANTA_UNIFIED = (
         "bitcoin:bc1q6745z6cy3u0k9nprurh3x804c4r7u3u8vxca2n?lightning=lnbc10u1p4w23tzpp5s6jc8gvun27un7g7q9km"
         "h2vak78r83766heesd9fepa5s56hrpsqdqhgfexzmn5vys8xarpva5kuecxq97zvuqsp5gt4k9wwdgf85g066a05zrnlkh3jc2n"
@@ -383,6 +390,22 @@ class TestStaging:
         result = await self.service.verify(self.SILENT_PAYMENT)
         assert result.status == VerifyStatus.Match
         assert result.payments
+
+    async def test_spark_invoice_matches(self):
+        result = await self.service.verify(self.SPARK_INVOICE)
+        assert result.status == VerifyStatus.Match
+        assert result.payments
+        assert [destination.type for destination in result.matched_destinations] == [DestinationType.SparkInvoice]
+        assert result.matched_destinations[0].value == self.SPARK_INVOICE
+
+    async def test_uppercase_spark_invoice_matches(self):
+        result = await self.service.verify(self.SPARK_INVOICE.upper())
+        assert result.status == VerifyStatus.Match
+
+    async def test_spark_address_is_unknown(self):
+        result = await self.service.verify(self.SPARK_ADDRESS)
+        assert result.status == VerifyStatus.Unknown
+        assert result.payments is None
 
     async def test_branta_unified_matches(self):
         result = await self.service.verify(self.BRANTA_UNIFIED)
