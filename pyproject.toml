@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "branta"
-version = "4.7.0"
+version = "4.8.0"
 description = "Python SDK for Branta: verify a payment destination or register one."
 readme = "README.md"
 license = { text = "MIT" }
