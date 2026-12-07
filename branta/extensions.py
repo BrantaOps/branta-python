@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Dict, Optional
 from urllib.parse import quote
 
@@ -67,13 +68,30 @@ def is_silent_payment(value: str) -> bool:
     return lower.startswith("sp1") or lower.startswith("tsp1")
 
 
+# One of the five Spark network prefixes, then only Bech32 characters. Letter case is ignored, and only ASCII
+# letters match (re.ASCII), so a look-alike such as U+017F is not a Bech32 "s". Checksum and signature are the
+# wallet's job, so they are not checked here.
+_SPARK_INVOICE = re.compile(r"spark(?:rt|t|s|l)?1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]+", re.IGNORECASE | re.ASCII)
+
+# A Spark address is 68 to 70 characters and has no signature. The shortest signed invoice is well over 150.
+_SPARK_INVOICE_MIN_LENGTH = 101
+
+
+def is_spark_invoice(value: str) -> bool:
+    """A signed Spark invoice (sats or a Spark token). A Spark address, which is only an identity key, is not one."""
+    return len(value) >= _SPARK_INVOICE_MIN_LENGTH and _SPARK_INVOICE.fullmatch(value) is not None
+
+
 def get_derived_key_type(value: str) -> Optional[DestinationType]:
+    """bolt11, Ark, silent payments, and Spark invoices encrypt with a key derived from the value."""
     if is_bolt11(value):
         return DestinationType.Bolt11
     if is_ark(value):
         return DestinationType.ArkAddress
     if is_silent_payment(value):
         return DestinationType.SilentPayment
+    if is_spark_invoice(value):
+        return DestinationType.SparkInvoice
     return None
 
 

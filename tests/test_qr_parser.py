@@ -730,3 +730,59 @@ class TestQRParserRemovedChainSchemes:
         assert parser.on_chain_encryption_secret is None
         assert parser.has_branta_params() is False
         assert parser.destinations[0].secret_key is False
+
+
+# Shared by every Branta SDK. Each SDK keeps a copy and must agree on every vector.
+SPARK_INVOICES = json.loads((Path(__file__).parent / "fixtures" / "spark-invoices.json").read_text("utf-8"))
+SPARK_PARSE_VECTORS = SPARK_INVOICES["parse"]
+
+
+class TestQRParserSparkInvoice:
+    def test_fixture_lists_every_parse_vector(self):
+        assert len(SPARK_PARSE_VECTORS) == 22
+
+    @pytest.mark.parametrize("vector", SPARK_PARSE_VECTORS, ids=lambda vector: vector["name"])
+    def test_parse_vector(self, vector):
+        parser = QRParser(vector["input"])
+        expected_type = None if vector["type"] is None else DestinationType(vector["type"])
+
+        assert parser.destination == vector["value"]
+        assert parser.destination_type == expected_type
+        # A Spark invoice is looked up from the value. It carries no Branta params and no secret-key address.
+        assert parser.expected_secret_key_types == []
+        assert parser.has_branta_params() is False
+
+    @pytest.mark.parametrize("param", ["lightning", "ark", "silent_payment", "sp"])
+    def test_bip21_param_types_a_spark_invoice_by_value_format(self, param):
+        invoice = SPARK_PARSE_VECTORS[0]["value"]
+        parser = QRParser(f"bitcoin:bc1qmerchant?{param}={invoice}")
+
+        assert parser.destinations[1].value == invoice
+        assert parser.destinations[1].type == DestinationType.SparkInvoice
+        assert parser.destinations[1].secret_key is False
+        assert parser.has_unverifiable_instruction is False
+
+    def test_lightning_scheme_keeps_the_invoice_for_a_value_format_lookup(self):
+        invoice = SPARK_PARSE_VECTORS[0]["value"]
+        parser = QRParser(f"lightning:{invoice}")
+
+        assert parser.destination == invoice
+        # The scheme names bolt11 only. Lookup still reads spark_invoice from the value.
+        assert parser.destination_type is None
+        assert parser.has_unverifiable_instruction is False
+        assert parser.expected_secret_key_types == []
+
+    def test_spark_param_on_a_bitcoin_uri_is_not_bound(self):
+        invoice = SPARK_PARSE_VECTORS[0]["value"]
+        with_address = QRParser(
+            f"bitcoin:bc1qmerchant?spark={invoice}&branta_id=id&branta_secret=sec"
+        )
+        assert [destination.value for destination in with_address.destinations] == ["bc1qmerchant"]
+        assert with_address.has_unverifiable_instruction is False
+        assert with_address.on_chain_encryption_text == "id"
+        assert with_address.on_chain_encryption_secret == "sec"
+
+        only_spark = QRParser(f"bitcoin:?spark={invoice}")
+        assert [destination.value for destination in only_spark.destinations] == [""]
+        assert only_spark.has_unverifiable_instruction is False
+        assert only_spark.has_branta_params() is False

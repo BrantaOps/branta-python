@@ -7,6 +7,7 @@ from branta.extensions import (
     is_ark,
     is_bolt11,
     is_silent_payment,
+    is_spark_invoice,
     to_normalized_hash,
     to_url_fragment,
 )
@@ -86,11 +87,39 @@ class TestGetHashZkType:
     def test_silent_payment_returns_silent_payment_type(self):
         assert get_derived_key_type("sp1testpayment") == DestinationType.SilentPayment
 
+    def test_spark_invoice_returns_spark_invoice_type(self):
+        invoice = f"spark1p{'q' * 150}"
+        assert get_derived_key_type(invoice) == DestinationType.SparkInvoice
+        assert get_derived_key_type(invoice.upper()) == DestinationType.SparkInvoice
+
+    def test_spark_address_returns_none(self):
+        assert get_derived_key_type("spark1pgssyuuuhnrrdjswal5c3s3rafw9w3y5dd4cjy3duxlf7hjzkp0rqx6dj6mrhu") is None
+
     def test_bitcoin_address_returns_none(self):
         assert get_derived_key_type("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa") is None
 
     def test_random_string_returns_none(self):
         assert get_derived_key_type("random-string") is None
+
+
+class TestIsSparkInvoice:
+    @pytest.mark.parametrize("prefix", ["spark1", "sparkrt1", "sparkt1", "sparks1", "sparkl1"])
+    def test_accepts_all_five_network_prefixes(self, prefix):
+        assert is_spark_invoice(prefix + "q" * 120) is True
+
+    def test_needs_more_than_100_characters(self):
+        assert is_spark_invoice("spark1" + "q" * 94) is False
+        assert is_spark_invoice("spark1" + "q" * 95) is True
+
+    def test_rejects_characters_outside_bech32_and_unlisted_prefixes(self):
+        assert is_spark_invoice("spark1" + "q" * 120 + "b") is False
+        assert is_spark_invoice("sparkx1" + "q" * 120) is False
+        assert is_spark_invoice("spark" + "q" * 120) is False
+        assert is_spark_invoice("") is False
+
+    def test_unicode_lookalike_is_not_an_invoice(self):
+        # re.ASCII, matching the JS case-insensitive check: U+017F is not a Bech32 "s".
+        assert is_spark_invoice("\u017fpark1" + "q" * 120) is False
 
 
 class TestToNormalizedHash:

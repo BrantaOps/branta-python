@@ -21,6 +21,7 @@ class DestinationType(str, Enum):
     Bolt11 = "bolt11"
     ArkAddress = "ark_address"
     SilentPayment = "silent_payment"
+    SparkInvoice = "spark_invoice"
     UsdtPolygon = "usdt_polygon"
     UsdcPolygon = "usdc_polygon"
     UsdtEthereum = "usdt_ethereum"
