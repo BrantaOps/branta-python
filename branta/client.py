@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import math
 import time
 from importlib.metadata import PackageNotFoundError, version as _package_version
 from typing import List, Optional
@@ -11,9 +12,15 @@ from urllib.parse import quote, urlparse
 
 import aiohttp
 
-from branta.exceptions import BrantaPaymentException, IncompleteError
-from branta.extensions import get_api_key, get_base_url, get_hmac_secret
-from branta.models import Payment, effective_brand
+from branta.exceptions import BrantaPaymentException, BrantaPaymentExceptionReason, IncompleteError
+from branta.extensions import (
+    get_api_key,
+    get_api_key_environment,
+    get_base_url,
+    get_environment,
+    get_hmac_secret,
+)
+from branta.models import Payment
 from branta.options import BrantaApiOptions
 from branta.serialization import payment_from_api, payment_to_api
 
@@ -34,6 +41,20 @@ _STATUS_TEXT = {
 # Default wall-clock timeout for every HTTP call (GET, POST, health-check).
 HTTP_TIMEOUT_SECONDS = 30
 _HTTP_TIMEOUT = aiohttp.ClientTimeout(total=HTTP_TIMEOUT_SECONDS)
+
+
+def validate_timeout_seconds(timeout_seconds: Optional[float]) -> Optional[float]:
+    """A positive, finite number of seconds, or None for the 30 second default."""
+    if timeout_seconds is None:
+        return None
+    if (
+        isinstance(timeout_seconds, bool)
+        or not isinstance(timeout_seconds, (int, float))
+        or not math.isfinite(timeout_seconds)
+        or timeout_seconds <= 0
+    ):
+        raise ValueError("Branta: timeout_seconds must be a positive number of seconds.")
+    return timeout_seconds
 
 
 def _sdk_header_value() -> Optional[str]:
@@ -62,14 +83,17 @@ class BrantaClient:
         session: Optional[aiohttp.ClientSession] = None,
         *,
         integration_metrics_token: Optional[str] = None,
+        timeout_seconds: Optional[float] = None,
     ) -> None:
+        validated = validate_timeout_seconds(timeout_seconds)
         self._default_options = default_options
         self._session = session
         self._integration_metrics_token = integration_metrics_token
+        self._timeout = _HTTP_TIMEOUT if validated is None else aiohttp.ClientTimeout(total=validated)
 
     async def _get_session(self) -> aiohttp.ClientSession:
         if self._session is None:
-            self._session = aiohttp.ClientSession(timeout=_HTTP_TIMEOUT)
+            self._session = aiohttp.ClientSession(timeout=self._timeout)
         return self._session
 
     async def get_payments(
@@ -83,7 +107,7 @@ class BrantaClient:
 
         session = await self._get_session()
         try:
-            async with session.get(url, headers=headers, timeout=_HTTP_TIMEOUT) as response:
+            async with session.get(url, headers=headers, timeout=self._timeout) as response:
                 if response.status == 404:
                     return []
                 if not response.ok:
@@ -117,7 +141,7 @@ class BrantaClient:
 
         session = await self._get_session()
         async with session.post(
-            f"{base_url}/v2/payments", headers=headers, data=body, timeout=_HTTP_TIMEOUT
+            f"{base_url}/v2/payments", headers=headers, data=body, timeout=self._timeout
         ) as response:
             if not response.ok:
                 raise BrantaPaymentException(_STATUS_TEXT.get(response.status, str(response.status)))
@@ -131,13 +155,30 @@ class BrantaClient:
         options: Optional[BrantaApiOptions] = None,
     ) -> bool:
         base_url = get_base_url(self._default_options, options)
+        # A key issued for another environment is not valid here. Skip the request.
+        if self._wrong_environment_message(options) is not None:
+            return False
         headers = self._build_headers(options, require_api_key=True)
 
         session = await self._get_session()
         async with session.get(
-            f"{base_url}/v2/api-keys/health-check", headers=headers, timeout=_HTTP_TIMEOUT
+            f"{base_url}/v2/api-keys/health-check", headers=headers, timeout=self._timeout
         ) as response:
             return response.ok
+
+    def _wrong_environment_message(self, options: Optional[BrantaApiOptions]) -> Optional[str]:
+        """Why the API key cannot be used in the configured environment, or None if it can (or there is no key)."""
+        api_key = get_api_key(self._default_options, options)
+        environment = get_environment(self._default_options, options)
+        if api_key is None or environment is None:
+            return None
+        key_environment = get_api_key_environment(api_key)
+        if key_environment is None or key_environment == environment:
+            return None
+        return (
+            f"This API key was issued for {key_environment.value} but the SDK is set to {environment.value}. "
+            f"Use a {environment.value} key, or change the environment."
+        )
 
     def _build_headers(self, options: Optional[BrantaApiOptions], require_api_key: bool) -> dict:
         headers: dict = {}
@@ -145,6 +186,11 @@ class BrantaClient:
             api_key = get_api_key(self._default_options, options)
             if api_key is None:
                 raise BrantaPaymentException("Unauthorized")
+            wrong_environment = self._wrong_environment_message(options)
+            if wrong_environment is not None:
+                raise BrantaPaymentException(
+                    wrong_environment, BrantaPaymentExceptionReason.ApiKeyWrongEnvironment
+                )
             headers["Authorization"] = f"Bearer {api_key}"
         if self._integration_metrics_token:
             headers["X-Branta-Integration-Token"] = self._integration_metrics_token
@@ -195,6 +241,5 @@ class BrantaClient:
                 payment.parent_platform.logo_light_url if payment.parent_platform else None,
                 "parent_platform.logo_light_url",
             )
-            brand = effective_brand(payment)
-            check(brand.logo_url if brand else None, "brand.logo_url")
-            check(brand.logo_light_url if brand else None, "brand.logo_light_url")
+            check(payment.brand.logo_url if payment.brand else None, "brand.logo_url")
+            check(payment.brand.logo_light_url if payment.brand else None, "brand.logo_light_url")

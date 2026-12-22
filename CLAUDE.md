@@ -25,7 +25,9 @@ Invariants that break silently. Check them before you change `verify` or `addPay
 - `Destination.id` is sent as `zk_id`. `zk: true` is always sent.
 - `verify` parses first. Multi-value payloads go through `QRParser` whether they came from a scan or a paste.
 - `DestinationType` is only what `add_payment` accepts. There is no `usdc_ton`. It waits on a named TON USDC jetton master.
-- `PaymentBuilder.set_brand` and `Payment.brand` are the names. The wire field is `brand`; never send `child_platform`. `set_child_platform` and `Payment.child_platform` stay only as deprecated aliases (`set_child_platform` warns and delegates to `set_brand`). Effective brand is `brand` if set, otherwise `child_platform`. Parsing accepts either (`brand` wins) and mirrors it into `child_platform`.
+- `PaymentBuilder.set_brand` and `Payment.brand` are the names. The wire field is `brand`; never send `child_platform`. `set_child_platform`, `Payment.child_platform`, and the `child_platform` field were removed in 5.0. Do not read it from a response.
+- API keys are `branta_live_<hex>` (Production), `branta_staging_<hex>` (Staging) or `branta_dev_<hex>` (Localhost). A key whose prefix names another environment than the one set makes `add_payment` raise `BrantaPaymentException` with `reason` `BrantaPaymentExceptionReason.ApiKeyWrongEnvironment`, and `is_api_key_valid` return `False`, before any request. A key with no known prefix is not checked. `verify` uses no key and is not checked.
+- `BrantaEnvironmentUrls` uses the API hosts (`api.branta.pro`, `api.staging.branta.pro`). `timeout_seconds` on `BrantaService` and `BrantaClient` sets the per-call limit (default 30).
 - Do not reintroduce `BrantaClientOptions`, `PrivacyMode`, `BrantaServerBaseUrl`, `set_zk`, or `get_payments_by_qr_code`.
 
 ## Package layout

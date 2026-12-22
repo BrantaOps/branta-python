@@ -97,8 +97,33 @@ service = BrantaService(
 )
 ```
 
+### API key and environment
+
+New keys start with `branta_live_` (production) or `branta_staging_` (staging). If the key's prefix does not match the `environment` you set, `add_payment` raises `BrantaPaymentException` with `reason == BrantaPaymentExceptionReason.ApiKeyWrongEnvironment` (`"api_key_wrong_environment"`) before sending anything, and `is_api_key_valid` returns `False`. Keys issued before prefixes existed have none and are not checked.
+
+### Timeout
+
+Each HTTP call stops waiting after 30 seconds. Pass `timeout_seconds` to `BrantaService` to change that. It must be a positive number, or the constructor raises `ValueError`. A lookup that times out is `incomplete`. A post that times out raises.
+
+```python
+service = BrantaService(
+    BrantaApiOptions(environment=BrantaEnvironment.Production, api_key="<api-key>"),
+    timeout_seconds=10,
+)
+```
+
 ## Per-call options
 
 `verify`, `add_payment`, and `is_api_key_valid` take an optional `BrantaApiOptions` (`environment`, `api_key`) that overrides the constructor for that call.
+
+## Upgrading from 4.x
+
+5.0 has three breaking changes. Nothing else in the public API changed, and the wire format is the same.
+
+1. **`child_platform` is gone.** Replace `set_child_platform(...)` with `set_brand(...)`, and read `Payment.brand` instead of `Payment.child_platform`. The SDK no longer reads `child_platform` from a response.
+2. **New API hosts.** `BrantaEnvironment.Production` and `Staging` now use `https://api.branta.pro` and `https://api.staging.branta.pro`. If you allow-list outbound hosts, add them. If you sign requests yourself, sign the host you send to. `verify_url` and hosted logo URLs carry the new host. The old hosts keep serving the API.
+3. **API keys are checked against the environment.** A key that starts with `branta_live_`, `branta_staging_` or `branta_dev_` must match the `environment` you set. A mismatch raises `api_key_wrong_environment` and `is_api_key_valid` returns `False`, with no request sent. Keys without a prefix are not checked. Use a production key with `Production` and a staging key with `Staging`.
+
+New and optional: `timeout_seconds` on `BrantaService`.
 
 [Changelog](CHANGELOG.md)

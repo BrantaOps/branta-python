@@ -400,39 +400,7 @@ class TestAddPayment:
         assert posted.brand == Platform(name="Acme", logo_url="https://example.com/a.png")
         assert posted.brand is not payment.brand
         assert payment.brand == Platform(name="Acme", logo_url="https://example.com/a.png")
-        assert payment.child_platform is None
         assert payment.destinations[0].value == ADDRESS
-
-    async def test_add_payment_normalizes_old_style_child_platform_into_brand_on_the_copy(self):
-        client = FakeClient()
-        payment = Payment(
-            destinations=[Destination(value=ADDRESS, type=DestinationType.BitcoinAddress, id="dest-1")],
-            child_platform=Platform(name="Old"),
-        )
-
-        await service(client, [SECRET]).add_payment(payment)
-
-        posted = client.posts[0]
-        assert posted.brand == Platform(name="Old")
-        assert posted.child_platform == Platform(name="Old")
-        assert posted.brand is not payment.child_platform
-        # The caller's payment is untouched.
-        assert payment.brand is None
-        assert payment.child_platform == Platform(name="Old")
-
-    async def test_add_payment_brand_wins_over_child_platform_on_the_copy(self):
-        client = FakeClient()
-        payment = Payment(
-            destinations=[Destination(value=ADDRESS, type=DestinationType.BitcoinAddress, id="dest-1")],
-            brand=Platform(name="New"),
-            child_platform=Platform(name="Old"),
-        )
-
-        await service(client, [SECRET]).add_payment(payment)
-
-        assert client.posts[0].brand == Platform(name="New")
-        assert client.posts[0].child_platform == Platform(name="New")
-        assert payment.child_platform == Platform(name="Old")
 
 
 USDT_POLYGON = "0x278297528c32eCa01295B0d2135984d3442ec963"
@@ -1503,3 +1471,33 @@ class TestStablecoinAddPayment:
         assert result.secret == "rail-secret"
         # The request body carries the ciphertext and never the address, in any letter case.
         assert address.lower() not in json.dumps(payment_to_api(client.posts[0])).lower()
+
+
+class TestTimeoutSeconds:
+    def test_a_bad_value_fails_when_the_service_is_created(self):
+        for bad in (0, -1, float("nan"), float("inf"), True, "5"):
+            with pytest.raises(ValueError, match="timeout_seconds must be a positive number of seconds"):
+                BrantaService(
+                    BrantaApiOptions(environment=BrantaEnvironment.Localhost, api_key="key"),
+                    timeout_seconds=bad,  # type: ignore[arg-type]
+                )
+
+    def test_the_value_reaches_the_client_the_service_builds(self):
+        svc = BrantaService(
+            BrantaApiOptions(environment=BrantaEnvironment.Localhost, api_key="key"), timeout_seconds=4
+        )
+
+        assert svc._client._timeout.total == 4  # type: ignore[attr-defined]
+
+    def test_the_default_is_thirty_seconds(self):
+        svc = BrantaService(BrantaApiOptions(environment=BrantaEnvironment.Localhost, api_key="key"))
+
+        assert svc._client._timeout.total == 30  # type: ignore[attr-defined]
+
+    def test_a_value_is_still_validated_when_you_pass_your_own_client(self):
+        with pytest.raises(ValueError):
+            BrantaService(
+                BrantaApiOptions(environment=BrantaEnvironment.Localhost, api_key="key"),
+                client=FakeClient(),  # type: ignore[arg-type]
+                timeout_seconds=0,
+            )

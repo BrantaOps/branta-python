@@ -560,7 +560,7 @@ class TestStagingBrands:
     async def test_brand_with_a_logo_is_the_main_card_with_branta_as_the_parent(self):
         payment = await self._only_payment(STAGING_BRAND_WITH_LOGO)
         assert payment.platform == "Acme Coffee"
-        assert payment.platform_logo_url.startswith("https://staging.guardrail.branta.pro/")
+        assert payment.platform_logo_url.startswith("https://api.staging.branta.pro/")
         assert payment.platform_logo_light_url is None
         assert payment.parent_platform.name == "Branta"
 
