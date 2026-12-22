@@ -18,10 +18,10 @@ class TestGetUrl:
         assert get_url(BrantaEnvironment.Localhost) == "http://localhost:3000"
 
     def test_production(self):
-        assert get_url(BrantaEnvironment.Production) == "https://guardrail.branta.pro"
+        assert get_url(BrantaEnvironment.Production) == "https://api.branta.pro"
 
     def test_staging(self):
-        assert get_url(BrantaEnvironment.Staging) == "https://staging.guardrail.branta.pro"
+        assert get_url(BrantaEnvironment.Staging) == "https://api.staging.branta.pro"
 
 
 class TestIsBolt11:
@@ -165,3 +165,35 @@ class TestToUrlFragment:
     def test_encodes_reserved_characters_in_id_and_key(self):
         result = to_url_fragment({"AAAA&k-BBBB": "sec ret&=#"})
         assert result == "#k-AAAA%26k-BBBB=sec%20ret%26%3D%23"
+
+
+class TestApiKeyEnvironment:
+    HEX = "a" * 64
+
+    def test_reads_the_prefix(self):
+        from branta.extensions import get_api_key_environment
+
+        assert get_api_key_environment(f"branta_live_{self.HEX}") == BrantaEnvironment.Production
+        assert get_api_key_environment(f"branta_staging_{self.HEX}") == BrantaEnvironment.Staging
+        assert get_api_key_environment(f"branta_dev_{self.HEX}") == BrantaEnvironment.Localhost
+
+    def test_a_key_without_a_known_prefix_is_none(self):
+        from branta.extensions import get_api_key_environment
+
+        assert get_api_key_environment(self.HEX) is None
+        assert get_api_key_environment(f"branta_other_{self.HEX}") is None
+        assert get_api_key_environment("") is None
+
+
+class TestGetEnvironment:
+    def test_override_wins_then_default_then_none(self):
+        from branta.extensions import get_environment
+        from branta.options import BrantaApiOptions
+
+        default = BrantaApiOptions(environment=BrantaEnvironment.Production)
+        override = BrantaApiOptions(environment=BrantaEnvironment.Staging)
+
+        assert get_environment(default, override) == BrantaEnvironment.Staging
+        assert get_environment(default, BrantaApiOptions()) == BrantaEnvironment.Production
+        assert get_environment(default, None) == BrantaEnvironment.Production
+        assert get_environment(None, None) is None

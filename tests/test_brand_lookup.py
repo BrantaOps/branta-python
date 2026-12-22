@@ -52,6 +52,5 @@ async def test_brand_lookup_exposes_the_brand_and_the_parent(case) -> None:
 
     # A lookup carries the brand as the platform, never as a separate brand.
     assert payment.brand is None
-    assert payment.child_platform is None
     assert len(result.matched_destinations) == 1
     assert result.matched_destinations[0].value == "bc1qgw3dzmhnyvcswc9r0v0z0ajtp8ulm4nuyeahwr"

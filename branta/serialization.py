@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 import json
-from dataclasses import replace
 from typing import Any, Dict, Optional
 
 from branta.enums import DestinationType
-from branta.models import Destination, Payment, Platform, effective_brand
+from branta.models import Destination, Payment, Platform
 
 _DESTINATION_TYPES = {item.value for item in DestinationType}
 
@@ -84,7 +83,7 @@ def payment_to_api(payment: Payment) -> Dict[str, Any]:
         result["platform_logo_url"] = payment.platform_logo_url
     if payment.platform_logo_light_url is not None:
         result["platform_logo_light_url"] = payment.platform_logo_light_url
-    brand = effective_brand(payment)
+    brand = payment.brand
     if brand is not None:
         result["brand"] = _platform_to_api(brand)
     return result
@@ -111,12 +110,8 @@ def payment_from_api(raw: Dict[str, Any]) -> Payment:
     if isinstance(parent, dict):
         payment.parent_platform = _platform_from_api(parent)
     brand_raw = raw.get("brand")
-    if not isinstance(brand_raw, dict):
-        brand_raw = raw.get("child_platform")
     if isinstance(brand_raw, dict):
         payment.brand = _platform_from_api(brand_raw)
-        # Mirror into the deprecated field so existing readers keep working.
-        payment.child_platform = replace(payment.brand)
     return payment
 
 

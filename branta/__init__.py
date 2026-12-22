@@ -4,7 +4,7 @@ from branta.enums import (
     DestinationType,
     VerifyStatus,
 )
-from branta.exceptions import BrantaPaymentException
+from branta.exceptions import BrantaPaymentException, BrantaPaymentExceptionReason
 from branta.models import AddPaymentResult, Destination, Payment, Platform, VerifyResult
 from branta.options import BrantaApiOptions
 from branta.builder import PaymentBuilder
@@ -16,6 +16,7 @@ __all__ = [
     "DestinationType",
     "VerifyStatus",
     "BrantaPaymentException",
+    "BrantaPaymentExceptionReason",
     "BrantaApiOptions",
     "Payment",
     "Destination",

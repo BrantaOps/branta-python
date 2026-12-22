@@ -17,15 +17,22 @@ def get_url(environment: BrantaEnvironment) -> str:
         raise ValueError(f"No URL defined for {environment}") from exc
 
 
+def get_environment(
+    default_options: Optional["BrantaApiOptions"],
+    override_options: Optional["BrantaApiOptions"],
+) -> Optional[BrantaEnvironment]:
+    if override_options is not None and override_options.environment is not None:
+        return override_options.environment
+    if default_options is not None and default_options.environment is not None:
+        return default_options.environment
+    return None
+
+
 def get_base_url(
     default_options: Optional["BrantaApiOptions"],
     override_options: Optional["BrantaApiOptions"],
 ) -> str:
-    environment = None
-    if override_options is not None and override_options.environment is not None:
-        environment = override_options.environment
-    elif default_options is not None and default_options.environment is not None:
-        environment = default_options.environment
+    environment = get_environment(default_options, override_options)
     if environment is None:
         raise ValueError("Branta: environment is a required option.")
     return get_url(environment)
@@ -39,6 +46,23 @@ def get_api_key(
         return override_options.api_key
     if default_options is not None and default_options.api_key is not None:
         return default_options.api_key
+    return None
+
+
+# Keys are issued as <prefix><64 hex>. The prefix names the environment that issued the key. Keys issued before
+# prefixes existed have none, and are not checked.
+_API_KEY_PREFIXES = (
+    ("branta_live_", BrantaEnvironment.Production),
+    ("branta_staging_", BrantaEnvironment.Staging),
+    ("branta_dev_", BrantaEnvironment.Localhost),
+)
+
+
+def get_api_key_environment(api_key: str) -> Optional[BrantaEnvironment]:
+    """The environment a key was issued for, or None for a key with no recognized prefix."""
+    for prefix, environment in _API_KEY_PREFIXES:
+        if api_key.startswith(prefix):
+            return environment
     return None
 
 

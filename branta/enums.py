@@ -10,8 +10,8 @@ class BrantaEnvironment(str, Enum):
 
 
 BrantaEnvironmentUrls = {
-    BrantaEnvironment.Staging: "https://staging.guardrail.branta.pro",
-    BrantaEnvironment.Production: "https://guardrail.branta.pro",
+    BrantaEnvironment.Staging: "https://api.staging.branta.pro",
+    BrantaEnvironment.Production: "https://api.branta.pro",
     BrantaEnvironment.Localhost: "http://localhost:3000",
 }
 

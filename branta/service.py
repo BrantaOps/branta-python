@@ -16,10 +16,10 @@ from branta.enums import (
 )
 from branta.exceptions import BrantaPaymentException, IncompleteError
 from branta.extensions import get_base_url, get_derived_key_type, to_normalized_hash, to_url_fragment
-from branta.models import AddPaymentResult, Destination, Payment, Platform, VerifyResult, effective_brand
+from branta.models import AddPaymentResult, Destination, Payment, Platform, VerifyResult
 from branta.options import BrantaApiOptions
 from branta.builder import PaymentBuilder
-from branta.client import BrantaClient
+from branta.client import BrantaClient, validate_timeout_seconds
 from branta.encryption import AesEncryptionService
 from branta.parser import QRParser, detect_destination_type
 from branta.secret_generator import GuidSecretGenerator
@@ -56,13 +56,11 @@ def _copy_platform(platform: Optional[Platform]) -> Optional[Platform]:
 
 
 def _copy_payment(payment: Payment) -> Payment:
-    brand = effective_brand(payment)
     return replace(
         payment,
         destinations=[replace(destination) for destination in payment.destinations],
         parent_platform=_copy_platform(payment.parent_platform),
-        brand=_copy_platform(brand),
-        child_platform=_copy_platform(brand),
+        brand=_copy_platform(payment.brand),
     )
 
 
@@ -110,9 +108,13 @@ class BrantaService:
         client: Optional[BrantaClient] = None,
         aes_encryption: Optional[AesEncryptionService] = None,
         secret_generator: Optional[GuidSecretGenerator] = None,
+        timeout_seconds: Optional[float] = None,
     ) -> None:
+        # Wall-clock limit for each HTTP call (verify, add_payment, health check), in seconds. Default 30. A lookup
+        # that times out is `incomplete`. A post that times out raises. Ignored when you pass your own `client`.
+        validate_timeout_seconds(timeout_seconds)
         self._default_options = options
-        self._client = client if client is not None else BrantaClient(options)
+        self._client = client if client is not None else BrantaClient(options, timeout_seconds=timeout_seconds)
         self._aes_encryption = aes_encryption if aes_encryption is not None else AesEncryptionService()
         self._secret_generator = secret_generator if secret_generator is not None else GuidSecretGenerator()
 
