@@ -68,12 +68,23 @@ class ScriptedSecrets:
         return self._values.pop(0)
 
 
-def service(client: FakeClient, secrets: list[str] | None = None) -> BrantaService:
+class BrokenEncryption:
+    async def encrypt(self, value: str, secret: str, deterministic_nonce: bool = False) -> str:
+        raise Exception("encryption is not available")
+
+
+def service(client: FakeClient, secrets: list[str] | None = None, aes_encryption=None) -> BrantaService:
     return BrantaService(
         BrantaApiOptions(environment=BrantaEnvironment.Localhost, api_key="key"),
         client=client,  # type: ignore[arg-type]
+        aes_encryption=aes_encryption,
         secret_generator=ScriptedSecrets(secrets or ["unused"]),  # type: ignore[arg-type]
     )
+
+
+async def derived_verify_url(destination: str) -> str:
+    lookup = await AesEncryption.encrypt(destination, to_normalized_hash(destination), True)
+    return f"http://localhost:3000/v2/verify/{quote(lookup, safe='')}"
 
 
 def qr(address: str = ADDRESS, secret: str = SECRET, lookup: str = LOOKUP) -> str:
@@ -215,7 +226,7 @@ class TestVerify:
 
         assert result.status == VerifyStatus.Tampered
         assert result.payments is None
-        assert "#k-" not in result.verify_url
+        assert result.verify_url == await derived_verify_url(INVOICE)
 
     async def test_bolt11_match_is_case_insensitive(self):
         key = to_normalized_hash(INVOICE)
@@ -269,6 +280,68 @@ class TestVerify:
         assert result.status == VerifyStatus.Incomplete
         assert result.payments is None
         assert result.verify_url.endswith(f"/v2/verify/{LOOKUP}")
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            ADDRESS,
+            f"bitcoin:{ADDRESS}",
+            f"bitcoin:{ADDRESS}?lno=lno1qqq",
+            "bitcoin:?bc=bc1qone&tb=tb1qtwo",
+            "0x1111111111111111111111111111111111111111",
+            "not a payment",
+            "",
+        ],
+    )
+    async def test_readable_value_is_never_linked(self, raw):
+        result = await service(FakeClient()).verify(raw)
+
+        assert result.status != VerifyStatus.Match
+        assert result.verify_url == ""
+
+    async def test_branta_id_without_a_secret_links_the_branta_id(self):
+        client = FakeClient()
+        result = await service(client).verify(f"bitcoin:{ADDRESS}?branta_id={LOOKUP}")
+
+        assert result.status == VerifyStatus.Unknown
+        assert result.verify_url == f"http://localhost:3000/v2/verify/{LOOKUP}"
+        assert client.gets == []
+
+    @pytest.mark.parametrize(
+        "destination",
+        [INVOICE, "ark1qexample", "tark1qexample", "sp1qexample", "tsp1qexample", "spark1" + "q" * 120],
+        ids=["bolt11", "ark", "test ark", "silent payment", "test silent payment", "spark invoice"],
+    )
+    async def test_incomplete_derived_key_lookup_links_the_encrypted_value(self, destination):
+        client = FakeClient()
+        client.get_error = IncompleteError("InternalServerError")
+        result = await service(client).verify(destination.upper())
+
+        assert result.status == VerifyStatus.Incomplete
+        assert result.verify_url == await derived_verify_url(destination)
+        assert result.verify_url == f"http://localhost:3000/v2/verify/{quote(client.gets[0], safe='')}"
+
+    async def test_unverifiable_instruction_with_an_invoice_links_the_encrypted_value(self):
+        client = FakeClient()
+        result = await service(client).verify(f"lightning:{INVOICE.upper()}?lno=lno1qqq")
+
+        assert result.status == VerifyStatus.Unknown
+        assert result.verify_url == await derived_verify_url(INVOICE)
+        assert client.gets == []
+
+    async def test_encryption_failure_leaves_the_link_empty(self):
+        result = await service(FakeClient(), aes_encryption=BrokenEncryption()).verify(
+            f"lightning:{INVOICE}?lno=lno1qqq"
+        )
+
+        assert result.status == VerifyStatus.Unknown
+        assert result.verify_url == ""
+
+    async def test_encryption_failure_in_a_real_lookup_still_raises(self):
+        client = FakeClient()
+        with pytest.raises(Exception, match="encryption is not available"):
+            await service(client, aes_encryption=BrokenEncryption()).verify(f"lightning:{INVOICE}")
+        assert client.gets == []
 
     async def test_description_is_lifted_from_decrypted_metadata(self):
         dek = "dek-1"
