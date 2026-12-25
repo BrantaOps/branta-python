@@ -123,18 +123,14 @@ class BrantaService:
 
     async def verify(self, input: str, options: Optional[BrantaApiOptions] = None) -> VerifyResult:
         parser = QRParser(input)
-        if parser.on_chain_encryption_text is not None:
-            lookup = parser.on_chain_encryption_text
-        elif parser.destination is not None:
-            lookup = parser.destination
-        else:
-            lookup = ""
 
         try:
             expected_secret_key_address = _uniform_secret_key_address(parser)
 
             if parser.has_unverifiable_instruction:
-                return VerifyResult(status=VerifyStatus.Unknown, verify_url=self._build_verify_url(options, lookup))
+                return VerifyResult(
+                    status=VerifyStatus.Unknown, verify_url=await self._unresolved_verify_url(parser, options)
+                )
 
             if parser.has_branta_params():
                 additional_values = [
@@ -143,7 +139,9 @@ class BrantaService:
                     if get_derived_key_type(destination.value) is not None
                 ]
                 if expected_secret_key_address is None and not additional_values:
-                    return VerifyResult(status=VerifyStatus.Unknown, verify_url=self._build_verify_url(options, lookup))
+                    return VerifyResult(
+                        status=VerifyStatus.Unknown, verify_url=await self._unresolved_verify_url(parser, options)
+                    )
                 payments, verify_url = await self._lookup_by_branta_id(
                     parser.on_chain_encryption_text or "",
                     parser.on_chain_encryption_secret,
@@ -156,14 +154,20 @@ class BrantaService:
 
             destination = parser.destination or ""
             if get_derived_key_type(destination) is None:
-                return VerifyResult(status=VerifyStatus.Unknown, verify_url=self._build_verify_url(options, destination))
+                return VerifyResult(
+                    status=VerifyStatus.Unknown, verify_url=await self._unresolved_verify_url(parser, options)
+                )
 
             payments, verify_url = await self._lookup_by_derived_key(destination, options)
             return _to_verify_result(payments, verify_url)
         except TamperedError:
-            return VerifyResult(status=VerifyStatus.Tampered, verify_url=self._build_verify_url(options, lookup))
+            return VerifyResult(
+                status=VerifyStatus.Tampered, verify_url=await self._unresolved_verify_url(parser, options)
+            )
         except IncompleteError:
-            return VerifyResult(status=VerifyStatus.Incomplete, verify_url=self._build_verify_url(options, lookup))
+            return VerifyResult(
+                status=VerifyStatus.Incomplete, verify_url=await self._unresolved_verify_url(parser, options)
+            )
 
     async def _lookup_by_branta_id(
         self,
@@ -231,11 +235,7 @@ class BrantaService:
         options: Optional[BrantaApiOptions],
     ) -> tuple[List[Payment], str]:
         normalized_destination = destination_value.lower()
-        lookup_value = await self._aes_encryption.encrypt(
-            normalized_destination,
-            to_normalized_hash(normalized_destination),
-            True,
-        )
+        lookup_value = await self._derived_lookup_value(normalized_destination)
         payments = await self._client.get_payments(lookup_value, options)
         keys: Dict[str, str] = {}
         bound: List[Payment] = []
@@ -243,6 +243,30 @@ class BrantaService:
             if await self._decrypt_derived_key_destinations(payment, normalized_destination, keys):
                 bound.append(payment)
         return bound, self._build_verify_url(options, lookup_value, keys)
+
+    async def _derived_lookup_value(self, normalized_destination: str) -> str:
+        return await self._aes_encryption.encrypt(
+            normalized_destination,
+            to_normalized_hash(normalized_destination),
+            True,
+        )
+
+    async def _unresolved_verify_url(self, parser: QRParser, options: Optional[BrantaApiOptions]) -> str:
+        """The link for a result that did not come back from a lookup. It carries `branta_id` or an encrypted value,
+        never a readable destination, because opening the link sends its path to Branta. Empty when there is neither.
+        """
+        if parser.on_chain_encryption_text:
+            return self._build_verify_url(options, parser.on_chain_encryption_text)
+
+        destination = parser.destination
+        if destination is None or get_derived_key_type(destination) is None:
+            return ""
+        try:
+            lookup_value = await self._derived_lookup_value(destination.lower())
+        except Exception:
+            # Encryption is unavailable. A missing link is better than a readable one, and the status still stands.
+            return ""
+        return self._build_verify_url(options, lookup_value)
 
     async def _decrypt_destinations(
         self,
